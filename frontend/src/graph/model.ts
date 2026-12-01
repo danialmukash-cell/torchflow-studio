@@ -155,20 +155,9 @@ export function checkConnection(
     };
   }
 
-  if (edges.some((edge) => edge.source === sourceId)) {
-    return {
-      ok: false,
-      reason:
-        'This node already has an outgoing connection. Milestone 1 supports a single sequential path.',
-    };
-  }
-
-  if (edges.some((edge) => edge.target === targetId)) {
-    return {
-      ok: false,
-      reason:
-        'This node already has an incoming connection. Branching is not supported yet.',
-    };
+  const maxInputs = target.type === 'add' ? 2 : 1;
+  if (edges.filter((edge) => edge.target === targetId).length >= maxInputs) {
+    return { ok: false, reason: `${targetSpec.label} accepts at most ${maxInputs} incoming connection(s).` };
   }
 
   if (

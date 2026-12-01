@@ -11,6 +11,7 @@ export const GRAPH_SCHEMA_VERSION = 1;
 export const NODE_TYPE_IDS = [
   'input',
   'linear',
+  'add',
   'relu',
   'sigmoid',
   'tanh',

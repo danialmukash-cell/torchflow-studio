@@ -52,15 +52,13 @@ describe('checkConnection', () => {
     expect(result.ok).toBe(false);
   });
 
-  it('rejects a second outgoing connection from the same node', () => {
+  it('accepts a second outgoing connection from the same node', () => {
     const outcome = connectNodes(nodes, [], 'a', 'b');
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) return;
 
     const second = checkConnection(nodes, outcome.edges, 'a', 'c');
-    expect(second.ok).toBe(false);
-    if (second.ok) return;
-    expect(second.reason).toMatch(/outgoing connection/i);
+    expect(second.ok).toBe(true);
   });
 
   it('rejects a second incoming connection to the same node', () => {
@@ -261,7 +259,14 @@ describe('serialization', () => {
     expect(parseDocument(JSON.stringify(document)).ok).toBe(false);
   });
 
-  it('rejects branching or cyclic imported JSON', () => {
+  it('round-trips the residual example with both inputs to Add', () => {
+    const example = EXAMPLES.find((item) => item.key === 'residual')!;
+    const parsed = parseDocument(serializeDocument(example.document));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.document.edges).toEqual(example.document.edges);
+  });
+
+  it('rejects two inputs to a dropout layer', () => {
     const document = structuredClone(EXAMPLES[0].document);
     document.edges.push({ id: 'branch', source: 'mlp-input', target: 'mlp-dropout' });
     expect(parseDocument(JSON.stringify(document)).ok).toBe(false);

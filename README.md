@@ -98,17 +98,16 @@ The application server itself never executes generated code.
 - Every change is also autosaved to `localStorage` (debounced 400 ms) and
   restored when you reload the page.
 
-## Connection rules (Milestone 1 and 2)
+## Residual connections
 
-Milestone 1 supports **sequential single-path** networks only:
+Choose **Residual block (4 → 4)** in the example menu, then select **Validate** and
+**Generate PyTorch**. The exported module computes `x + relu(linear(x))`. The CPU
+test compares its outputs and input gradients with a hand-written PyTorch module
+using identical parameters and batches of 1, 4 and 17.
 
-- Exactly one `Input` and one `Output` are expected.
-- Each node accepts at most **one** incoming and **one** outgoing connection.
-- No self-loops, no cycles, no branching.
-- `Input` cannot have incoming connections; `Output` cannot have outgoing ones.
-
-Rejected connections show an explanation in the bottom-center toast. Branching
-support requires the real DAG validator from Milestone 2.
+A graph has one Input and one Output. Nodes can feed multiple downstream layers.
+Add takes two distinct inputs of identical shape. Every node must lie on a path
+from Input to Output. Validation identifies cycles, missing inputs and width mismatches.
 
 ## Graph JSON schema (v1)
 
@@ -129,11 +128,11 @@ support requires the real DAG validator from Milestone 2.
 ```
 
 Allowed `type` values: `input`, `linear`, `relu`, `sigmoid`, `tanh`, `flatten`,
-`dropout`, `output`.
+`dropout`, `add`, `output`.
 
 The loader rejects files with an unsupported `schemaVersion`, unknown node
 types, invalid parameter values, duplicate ids, edges pointing at missing
-nodes, cycles, and unsupported branching.
+nodes, cycles, and excess inputs.
 
 ## Repository layout
 
@@ -158,14 +157,13 @@ by the Python-facing validator and generator in Milestone 2.
 - **Validation** tab shows errors and tensor shapes (excluding batch dimension).
 - **PyTorch** tab displays the generated Python and lets you download `torchflow_model.py`.
 - Structural and parameter edits clear cached results. Dragging nodes does not.
-- There is no training, inference endpoint, branching DAG, or arbitrary user code execution.
+- There is no training, inference endpoint, or arbitrary user code execution.
 
 ## Known limitations
 
 - Desktop-first layout; there is no mobile layout yet.
-- Shape inference currently supports sequential flat feature vectors; CNNs and multi-dimensional tensors are not implemented.
-- Imported JSON is checked for supported single-path connectivity, but incomplete
-  graphs are allowed until the full Milestone 2 validator is implemented.
+- Shape inference currently supports flat feature vectors; CNNs and multi-dimensional tensors are not implemented.
+- Imported JSON is checked for connection rules. Incomplete graphs can be edited and are checked by Validate before export.
 - No undo/redo.
 
 ## Roadmap

@@ -136,12 +136,12 @@ def invalid_no_output() -> dict[str, Any]:
 
 
 def invalid_branching() -> dict[str, Any]:
-    """Two outgoing edges from the same Linear node."""
+    """Two incoming edges at an ordinary Linear node."""
     doc = _clone(mlp_document())
     doc["nodes"].append(
         {"id": "extra", "type": "relu", "position": {"x": 200, "y": 100}, "params": {}}
     )
-    doc["edges"].append({"id": "e_extra", "source": "l1", "target": "extra"})
+    doc["edges"].append({"id": "e_extra", "source": "extra", "target": "l1"})
     return doc
 
 
