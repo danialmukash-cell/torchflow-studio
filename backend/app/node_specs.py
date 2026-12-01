@@ -37,6 +37,7 @@ NODE_SPECS: dict[str, NodeSpec] = {
         allow_incoming=False,
         allow_outgoing=True,
     ),
+    "add": NodeSpec(type="add", params=(), allow_incoming=True, allow_outgoing=True),
     "linear": NodeSpec(
         type="linear",
         params=(
