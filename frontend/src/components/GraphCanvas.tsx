@@ -11,6 +11,7 @@ import {
   type Edge,
   type EdgeChange,
   type NodeChange,
+  type OnBeforeDelete,
 } from '@xyflow/react';
 import { useGraphStore } from '../store/graphStore';
 import { LayerNode, type LayerFlowNode } from './LayerNode';
@@ -18,6 +19,15 @@ import { getNodeSpec, summarizeNode } from '../graph/nodeRegistry';
 import { NODE_TYPE_IDS, type NodeTypeId } from '../types/graph';
 
 const nodeTypes = { layer: LayerNode };
+
+/**
+ * On Delete, React Flow reports each connection of a node as a removal of its own, before the node.
+ * Each would become an undo step, but the store removes them together with the node.
+ */
+const onBeforeDelete: OnBeforeDelete<LayerFlowNode> = async ({ nodes, edges }) => {
+  const removed = new Set(nodes.map((node) => node.id));
+  return { nodes, edges: edges.filter((edge) => !removed.has(edge.source) && !removed.has(edge.target)) };
+};
 
 function CanvasInner() {
   const nodes = useGraphStore((state) => state.nodes);
@@ -159,6 +169,7 @@ function CanvasInner() {
         edges={rfEdges}
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
+        onBeforeDelete={onBeforeDelete}
         onNodeDragStart={beginDrag}
         onNodeDragStop={endDrag}
         onEdgesChange={onEdgesChange}

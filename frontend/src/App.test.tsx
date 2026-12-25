@@ -4,7 +4,7 @@
  */
 import type { ReactElement, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ReactFlow, ReactFlowProvider, type NodeChange } from '@xyflow/react';
+import { ReactFlow, ReactFlowProvider, type Edge, type NodeChange } from '@xyflow/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { AutosaveOffBar } from './components/AutosaveOffBar';
@@ -121,6 +121,44 @@ describe('canvas', () => {
   it('has no box selection, because only one element can be selected', () => {
     // A box around a node also reports its connections, and Delete would remove one of them.
     expect(flow(renderTree(canvas)).props.selectionKeyCode).toBeNull();
+  });
+
+  describe('Delete key', () => {
+    /** Does what React Flow does: adds the connections of a node, asks, then reports connections before nodes. */
+    const pressDelete = async (selected: string) => {
+      const props = flow(renderTree(canvas)).props;
+      const found = {
+        nodes: (props.nodes as LayerFlowNode[]).filter(({ id }) => id === selected),
+        edges: (props.edges as Edge[]).filter((edge) => [edge.id, edge.source, edge.target].includes(selected)),
+      };
+      const { nodes, edges }: typeof found = (await props.onBeforeDelete?.(found)) ?? found;
+      const removal = ({ id }: { id: string }) => ({ id, type: 'remove' as const });
+      if (edges.length > 0) props.onEdgesChange(edges.map(removal));
+      if (nodes.length > 0) props.onNodesChange(nodes.map(removal));
+    };
+
+    it('removes a node with its connections in one undo step', async () => {
+      const original = structuredClone(store().getDocument());
+      await pressDelete('mlp-relu-1');
+      const deleted = structuredClone(store().getDocument());
+      expect(deleted.nodes).toHaveLength(original.nodes.length - 1);
+      expect(deleted.edges).toHaveLength(original.edges.length - 2);
+
+      store().undo();
+      expect(store().getDocument()).toEqual(original);
+      store().redo();
+      expect(store().getDocument()).toEqual(deleted);
+    });
+
+    it('removes only the selected connection', async () => {
+      const original = structuredClone(store().getDocument());
+      await pressDelete('mlp-edge-2');
+      expect(store().getDocument()).toEqual({
+        ...original, edges: original.edges.filter(({ id }) => id !== 'mlp-edge-2'),
+      });
+      store().undo();
+      expect(store().getDocument()).toEqual(original);
+    });
   });
 
   it('names each node for screen readers', () => {
