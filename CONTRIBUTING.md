@@ -8,6 +8,7 @@ Thank you for considering a contribution!
 2. Run `cd frontend && npm install`.
 3. Start with `npm run dev`.
 4. Before opening a pull request, run `npm run typecheck && npm test && npm run build`.
+5. For backend changes, install Python 3.11+ and activate a virtual environment, then run `pip install -r requirements-dev.txt` and `pytest -q` from `backend/`.
 
 ## Scope
 

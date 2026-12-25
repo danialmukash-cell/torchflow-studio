@@ -38,7 +38,14 @@ and (soon) train it — without writing boilerplate.
 
 ## Setup
 
-Launch backend (one terminal):
+Clone the repository first:
+
+```bash
+git clone https://github.com/danialmukash-cell/torchflow-studio.git
+cd torchflow-studio
+```
+
+Launch backend (one terminal, from the repository root):
 
 ```bash
 cd backend
@@ -50,11 +57,10 @@ uvicorn app.main:app --reload --port 8000
 
 Open http://127.0.0.1:8000/docs for the API documentation.
 
-Launch frontend in another terminal:
+Launch frontend in another terminal, also from the repository root:
 
 ```bash
-git clone https://github.com/danialmukash-cell/torchflow-studio.git
-cd torchflow-studio/frontend
+cd frontend
 npm install
 npm run dev
 ```
@@ -96,7 +102,10 @@ The application server itself never executes generated code.
 - **Load** — the toolbar *Load* button opens a file picker and validates the
   file against schema v1 before applying it.
 - Every change is also autosaved to `localStorage` (debounced 400 ms) and
-  restored when you reload the page.
+  restored when you reload the page. A saved graph that this version cannot open
+  is kept under `torchflow-studio.graph.v1.backup`. If the browser has no room
+  for that copy, autosave stays off; the bar at the top lets you download the
+  graph and then turn autosave on.
 
 ## Connection rules (Milestone 1 and 2)
 
@@ -107,8 +116,9 @@ Milestone 1 supports **sequential single-path** networks only:
 - No self-loops, no cycles, no branching.
 - `Input` cannot have incoming connections; `Output` cannot have outgoing ones.
 
-Rejected connections show an explanation in the bottom-center toast. Branching
-support requires the real DAG validator from Milestone 2.
+Rejected connections show an explanation in the bottom-center toast. Both the
+editor and backend currently support sequential graphs only. Residual
+connections are in an open pull request.
 
 ## Graph JSON schema (v1)
 
@@ -164,9 +174,9 @@ by the Python-facing validator and generator in Milestone 2.
 
 - Desktop-first layout; there is no mobile layout yet.
 - Shape inference currently supports sequential flat feature vectors; CNNs and multi-dimensional tensors are not implemented.
-- Imported JSON is checked for supported single-path connectivity, but incomplete
-  graphs are allowed until the full Milestone 2 validator is implemented.
-- No undo/redo.
+- You can import incomplete graphs to keep editing. Backend validation must pass
+  before you can generate Python.
+- No undo/redo yet; it is in an open pull request.
 
 ## Roadmap
 
@@ -179,11 +189,10 @@ by the Python-facing validator and generator in Milestone 2.
 ## Verification
 
 Run `npm install`, `npm run typecheck`, `npm test`, and `npm run build` before declaring this version production-ready.
-The code is not yet an executable PyTorch IDE; the FastAPI backend is planned for Milestone 2.
 
 ## Contributing and next step
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), [verification log](docs/VERIFICATION.md), and [Milestone 2 prompt](docs/NEXT_DEEPSEEK_PROMPT.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [verification log](docs/VERIFICATION.md).
 
 ## License
 
