@@ -18,12 +18,27 @@ import {
 } from '../graph/model';
 import { toDocument } from '../graph/serialization';
 import { getExample, type ExampleKey } from '../graph/examples';
-import { generateModel, validateGraph, type ValidateResponseDto } from '../api/client';
+import {
+  generateModel,
+  validateGraph,
+  type ValidateResponseDto,
+  type ValidationIssueDto,
+} from '../api/client';
 
 export type Notice = { kind: 'error' | 'info'; message: string };
 
 const infoNotice = (message: string): Notice => ({ kind: 'info', message });
 const errorNotice = (message: string): Notice => ({ kind: 'error', message });
+
+const NOTICE_ISSUES = 3;
+
+/** The notice covers the canvas, so it names only the first few issues. */
+function summarizeIssues(issues: ValidationIssueDto[]): string {
+  const parts = issues.slice(0, NOTICE_ISSUES).map((issue) => issue.message);
+  const rest = issues.length - parts.length;
+  if (rest > 0) parts.push(`and ${rest} more: see the Validation tab.`);
+  return parts.join(' | ') || 'Invalid graph.';
+}
 
 export type GraphStore = {
   past: GraphDocument[];
@@ -276,7 +291,7 @@ export const useGraphStore = create<GraphStore>()((rawSet, get) => {
           generatedCode: result.valid ? result.code : null,
           notice: result.valid
             ? infoNotice('PyTorch nn.Module generated.')
-            : errorNotice(result.errors.map((issue) => issue.message).join(' | ') || 'Invalid graph.'),
+            : errorNotice(summarizeIssues(result.errors)),
         });
       } catch (error) {
         if (get().revision !== revision || get().requestId !== request) return;

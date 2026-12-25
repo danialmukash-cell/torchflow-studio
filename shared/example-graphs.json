@@ -1,0 +1,246 @@
+{
+  "mlp-classifier": {
+    "schemaVersion": 1,
+    "name": "MLP classifier",
+    "nodes": [
+      {
+        "id": "mlp-input",
+        "type": "input",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "params": {
+          "features": 784
+        }
+      },
+      {
+        "id": "mlp-linear-1",
+        "type": "linear",
+        "position": {
+          "x": 0,
+          "y": 110
+        },
+        "params": {
+          "out_features": 128,
+          "bias": true
+        }
+      },
+      {
+        "id": "mlp-relu-1",
+        "type": "relu",
+        "position": {
+          "x": 0,
+          "y": 220
+        },
+        "params": {}
+      },
+      {
+        "id": "mlp-dropout",
+        "type": "dropout",
+        "position": {
+          "x": 0,
+          "y": 330
+        },
+        "params": {
+          "p": 0.2
+        }
+      },
+      {
+        "id": "mlp-linear-2",
+        "type": "linear",
+        "position": {
+          "x": 0,
+          "y": 440
+        },
+        "params": {
+          "out_features": 64,
+          "bias": true
+        }
+      },
+      {
+        "id": "mlp-relu-2",
+        "type": "relu",
+        "position": {
+          "x": 0,
+          "y": 550
+        },
+        "params": {}
+      },
+      {
+        "id": "mlp-linear-3",
+        "type": "linear",
+        "position": {
+          "x": 0,
+          "y": 660
+        },
+        "params": {
+          "out_features": 10,
+          "bias": true
+        }
+      },
+      {
+        "id": "mlp-output",
+        "type": "output",
+        "position": {
+          "x": 0,
+          "y": 770
+        },
+        "params": {
+          "classes": 10
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "mlp-edge-1",
+        "source": "mlp-input",
+        "target": "mlp-linear-1"
+      },
+      {
+        "id": "mlp-edge-2",
+        "source": "mlp-linear-1",
+        "target": "mlp-relu-1"
+      },
+      {
+        "id": "mlp-edge-3",
+        "source": "mlp-relu-1",
+        "target": "mlp-dropout"
+      },
+      {
+        "id": "mlp-edge-4",
+        "source": "mlp-dropout",
+        "target": "mlp-linear-2"
+      },
+      {
+        "id": "mlp-edge-5",
+        "source": "mlp-linear-2",
+        "target": "mlp-relu-2"
+      },
+      {
+        "id": "mlp-edge-6",
+        "source": "mlp-relu-2",
+        "target": "mlp-linear-3"
+      },
+      {
+        "id": "mlp-edge-7",
+        "source": "mlp-linear-3",
+        "target": "mlp-output"
+      }
+    ]
+  },
+  "binary-classifier": {
+    "schemaVersion": 1,
+    "name": "Binary classifier",
+    "nodes": [
+      {
+        "id": "binary-input",
+        "type": "input",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "params": {
+          "features": 20
+        }
+      },
+      {
+        "id": "binary-linear-1",
+        "type": "linear",
+        "position": {
+          "x": 0,
+          "y": 110
+        },
+        "params": {
+          "out_features": 32,
+          "bias": true
+        }
+      },
+      {
+        "id": "binary-tanh",
+        "type": "tanh",
+        "position": {
+          "x": 0,
+          "y": 220
+        },
+        "params": {}
+      },
+      {
+        "id": "binary-linear-2",
+        "type": "linear",
+        "position": {
+          "x": 0,
+          "y": 330
+        },
+        "params": {
+          "out_features": 16,
+          "bias": true
+        }
+      },
+      {
+        "id": "binary-linear-3",
+        "type": "linear",
+        "position": {
+          "x": 0,
+          "y": 440
+        },
+        "params": {
+          "out_features": 1,
+          "bias": true
+        }
+      },
+      {
+        "id": "binary-sigmoid",
+        "type": "sigmoid",
+        "position": {
+          "x": 0,
+          "y": 550
+        },
+        "params": {}
+      },
+      {
+        "id": "binary-output",
+        "type": "output",
+        "position": {
+          "x": 0,
+          "y": 660
+        },
+        "params": {
+          "classes": 1
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "binary-edge-1",
+        "source": "binary-input",
+        "target": "binary-linear-1"
+      },
+      {
+        "id": "binary-edge-2",
+        "source": "binary-linear-1",
+        "target": "binary-tanh"
+      },
+      {
+        "id": "binary-edge-3",
+        "source": "binary-tanh",
+        "target": "binary-linear-2"
+      },
+      {
+        "id": "binary-edge-4",
+        "source": "binary-linear-2",
+        "target": "binary-linear-3"
+      },
+      {
+        "id": "binary-edge-5",
+        "source": "binary-linear-3",
+        "target": "binary-sigmoid"
+      },
+      {
+        "id": "binary-edge-6",
+        "source": "binary-sigmoid",
+        "target": "binary-output"
+      }
+    ]
+  }
+}

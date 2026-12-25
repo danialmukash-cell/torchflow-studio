@@ -55,7 +55,7 @@ cargo run --locked --manifest-path backend-rust/Cargo.toml
 The API listens on `127.0.0.1:8000`. See the [backend guide](backend-rust/README.md)
 for endpoints and configuration.
 
-Launch frontend in another terminal:
+Launch frontend in another terminal, also from the repository root:
 
 ```bash
 cd frontend
@@ -114,7 +114,10 @@ The application server itself never executes generated code.
 - **Load** — the toolbar *Load* button opens a file picker and validates the
   file against schema v1 before applying it.
 - Every change is also autosaved to `localStorage` (debounced 400 ms) and
-  restored when you reload the page.
+  restored when you reload the page. A saved graph that this version cannot open
+  is kept under `torchflow-studio.graph.v1.backup`. If the browser has no room
+  for that copy, autosave stays off; the bar at the top lets you download the
+  graph and then turn autosave on.
 
 ## Connection rules (Milestone 1 and 2)
 
@@ -126,7 +129,8 @@ Milestone 1 supports **sequential single-path** networks only:
 - `Input` cannot have incoming connections; `Output` cannot have outgoing ones.
 
 Rejected connections show an explanation in the bottom-center toast. Both the
-editor and backend currently support sequential graphs only.
+editor and backend currently support sequential graphs only. Residual
+connections are in an open pull request.
 
 ## Graph JSON schema (v1)
 

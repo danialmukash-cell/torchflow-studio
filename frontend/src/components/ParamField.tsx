@@ -105,7 +105,7 @@ function NumberParamField({
         className={inputClasses}
       />
       {spec.help && (
-        <span className="mt-1 block text-[11px] leading-snug text-slate-500">
+        <span className="mt-1 block text-[11px] leading-snug text-slate-400">
           {spec.help}
         </span>
       )}

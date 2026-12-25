@@ -29,7 +29,7 @@ export function Inspector() {
             className="w-full rounded-md border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 outline-none transition focus:border-sky-500"
           />
         </label>
-        <p className="mt-2 text-[11px] text-slate-500">
+        <p className="mt-2 text-[11px] text-slate-400">
           {nodes.length} {nodes.length === 1 ? 'node' : 'nodes'} ·{' '}
           {edges.length} {edges.length === 1 ? 'connection' : 'connections'}
         </p>
@@ -53,7 +53,7 @@ export function Inspector() {
               <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
                 {spec.description}
               </p>
-              <p className="mt-1 font-mono text-[10px] text-slate-600">
+              <p className="mt-1 font-mono text-[10px] text-slate-400">
                 {selected.id}
               </p>
             </div>
@@ -74,7 +74,7 @@ export function Inspector() {
                 ))}
               </div>
             ) : (
-              <p className="rounded-md border border-slate-800 bg-slate-900/60 p-2.5 text-[11px] text-slate-500">
+              <p className="rounded-md border border-slate-800 bg-slate-900/60 p-2.5 text-[11px] text-slate-400">
                 This node has no configurable parameters.
               </p>
             )}
@@ -104,7 +104,7 @@ export function Inspector() {
 
 function EmptyInspector() {
   return (
-    <div className="space-y-3 text-[11px] leading-relaxed text-slate-500">
+    <div className="space-y-3 text-[11px] leading-relaxed text-slate-400">
       <p className="text-xs font-medium text-slate-300">Nothing selected</p>
       <ul className="space-y-1.5">
         <li>· Click a node to edit its parameters.</li>

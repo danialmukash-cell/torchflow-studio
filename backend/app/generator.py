@@ -16,16 +16,22 @@ The function returns text. It is NEVER exec'd by the server.
 from __future__ import annotations
 
 import keyword
+import unicodedata
 
 from .schemas import GraphDocument, GraphNode
 from .validation import ShapeError
 
 LAYER_TYPES = {"linear", "relu", "sigmoid", "tanh", "flatten", "dropout"}
-RESERVED_CLASS_NAMES = {"nn", "torch"}
+RESERVED_CLASS_NAMES = {"nn", "torch", "super", "__debug__"}
 
 
 def _validate_class_name(name: str) -> str:
-    if not name.isidentifier() or keyword.iskeyword(name):
+    # Python reads identifiers in NFKC form, so a fullwidth "nn" would shadow torch.nn.
+    if (
+        not unicodedata.is_normalized("NFKC", name)
+        or not name.isidentifier()
+        or keyword.iskeyword(name)
+    ):
         raise ShapeError(
             f'"{name}" is not a valid Python class name. Use letters, digits, '
             "and underscores; the name must start with a letter."
@@ -107,7 +113,7 @@ def generate_code(
     else:
         for index, node in enumerate(layer_nodes, start=1):
             attr = f"layer_{index}"
-            in_shape = tuple(shapes[order[order.index(node) - 1].id])
+            in_shape = tuple(shapes[order[index - 1].id])  # order[0] is Input
             init_lines.append(_emit_layer_init(node, attr, in_shape))
             forward_lines.append(f"        x = self.{attr}(x)")
         forward_lines.append("        return x")

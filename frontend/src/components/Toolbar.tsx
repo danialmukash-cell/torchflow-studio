@@ -14,7 +14,6 @@ const buttonClasses =
 export function Toolbar() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const nodes = useGraphStore((state) => state.nodes);
   const graphName = useGraphStore((state) => state.graphName);
   const getDocument = useGraphStore((state) => state.getDocument);
   const loadDocument = useGraphStore((state) => state.loadDocument);
@@ -46,6 +45,9 @@ export function Toolbar() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [undo, redo]);
 
+  const confirmDiscard = () =>
+    getDocument().nodes.length === 0 || window.confirm('Discard the current graph?');
+
   const handleSave = () => {
     const document = getDocument();
     downloadGraphJson(suggestFilename(document.name), document);
@@ -66,7 +68,7 @@ export function Toolbar() {
         notify({ kind: 'error', message: result.error });
         return;
       }
-      loadDocument(result.document);
+      if (confirmDiscard()) loadDocument(result.document);
     } catch (error) {
       notify({
         kind: 'error',
@@ -77,10 +79,7 @@ export function Toolbar() {
   };
 
   const handleNew = () => {
-    if (nodes.length > 0 && !window.confirm('Discard the current graph?')) {
-      return;
-    }
-    newGraph();
+    if (confirmDiscard()) newGraph();
   };
 
   return (
@@ -92,7 +91,7 @@ export function Toolbar() {
         <span className="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-slate-400">
           Editor
         </span>
-        <span className="hidden truncate text-xs text-slate-500 md:inline">
+        <span className="hidden truncate text-xs text-slate-400 md:inline">
           {graphName}
         </span>
       </div>
@@ -130,7 +129,7 @@ export function Toolbar() {
           value=""
           onChange={(event) => {
             const key = event.target.value as ExampleKey;
-            if (!key) return;
+            if (!key || !confirmDiscard()) return;
             loadExample(key);
           }}
           className="rounded-md border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs font-medium text-slate-200 outline-none transition hover:bg-slate-700 focus:border-sky-500"
