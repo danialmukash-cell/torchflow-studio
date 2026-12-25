@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -37,26 +37,32 @@ function CanvasInner() {
 
   const { screenToFlowPosition, fitView } = useReactFlow();
 
+  // React Flow reports node sizes as changes and needs them back on the nodes.
+  const [measured, setMeasured] = useState<Record<string, LayerFlowNode['measured']>>({});
+
   const rfNodes = useMemo<LayerFlowNode[]>(
     () =>
       nodes.map((node) => {
         const spec = getNodeSpec(node.type);
+        const summary = summarizeNode(node.type, node.params);
         return {
           id: node.id,
           type: 'layer',
           position: node.position,
+          measured: measured[node.id],
           selected: node.id === selectedNodeId,
+          ariaLabel: `${spec.label}, ${summary}`,
           data: {
             nodeType: node.type,
             label: spec.label,
-            summary: summarizeNode(node.type, node.params),
+            summary,
             accent: spec.accent,
             shape: validation?.shapes[node.id],
             error: validation?.nodeErrors[node.id],
           },
         };
       }),
-    [nodes, selectedNodeId, validation],
+    [nodes, measured, selectedNodeId, validation],
   );
 
   const rfEdges = useMemo<Edge[]>(
@@ -67,7 +73,6 @@ function CanvasInner() {
         source: edge.source,
         target: edge.target,
         type: 'smoothstep',
-        style: { stroke: '#64748b', strokeWidth: 2 },
       })),
     [edges, selectedEdgeId],
   );
@@ -79,17 +84,27 @@ function CanvasInner() {
           moveNode(change.id, change.position);
         } else if (change.type === 'remove') {
           deleteNode(change.id);
+        } else if (change.type === 'dimensions' && change.dimensions) {
+          const { id, dimensions } = change;
+          setMeasured((sizes) => ({ ...sizes, [id]: dimensions }));
         }
       }
+      const selects = changes.filter((change) => change.type === 'select');
+      if (selects.length > 0) {
+        selectNode(selects.find((change) => change.selected)?.id ?? null);
+      }
     },
-    [moveNode, deleteNode],
+    [moveNode, deleteNode, selectNode],
   );
 
   const onEdgesChange = useCallback(
     (changes: EdgeChange[]) => {
       for (const change of changes) {
         if (change.type === 'remove') deleteEdge(change.id);
-        else if (change.type === 'select') selectEdge(change.selected ? change.id : null);
+      }
+      const selects = changes.filter((change) => change.type === 'select');
+      if (selects.length > 0) {
+        selectEdge(selects.find((change) => change.selected)?.id ?? null);
       }
     },
     [deleteEdge, selectEdge],
@@ -151,6 +166,7 @@ function CanvasInner() {
         minZoom={0.2}
         maxZoom={2.5}
         deleteKeyCode={['Backspace', 'Delete']}
+        selectionKeyCode={null}
         proOptions={{ hideAttribution: false }}
       >
         <Background

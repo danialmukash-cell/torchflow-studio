@@ -1,0 +1,81 @@
+{
+  "input": {
+    "allowIncoming": false,
+    "allowOutgoing": true,
+    "params": [
+      {
+        "key": "features",
+        "kind": "int",
+        "default": 784,
+        "min": 1,
+        "max": 2147483647
+      }
+    ]
+  },
+  "linear": {
+    "allowIncoming": true,
+    "allowOutgoing": true,
+    "params": [
+      {
+        "key": "out_features",
+        "kind": "int",
+        "default": 128,
+        "min": 1,
+        "max": 2147483647
+      },
+      {
+        "key": "bias",
+        "kind": "boolean",
+        "default": true,
+        "min": null,
+        "max": null
+      }
+    ]
+  },
+  "relu": {
+    "allowIncoming": true,
+    "allowOutgoing": true,
+    "params": []
+  },
+  "sigmoid": {
+    "allowIncoming": true,
+    "allowOutgoing": true,
+    "params": []
+  },
+  "tanh": {
+    "allowIncoming": true,
+    "allowOutgoing": true,
+    "params": []
+  },
+  "flatten": {
+    "allowIncoming": true,
+    "allowOutgoing": true,
+    "params": []
+  },
+  "dropout": {
+    "allowIncoming": true,
+    "allowOutgoing": true,
+    "params": [
+      {
+        "key": "p",
+        "kind": "float",
+        "default": 0.5,
+        "min": 0,
+        "max": 0.99
+      }
+    ]
+  },
+  "output": {
+    "allowIncoming": true,
+    "allowOutgoing": false,
+    "params": [
+      {
+        "key": "classes",
+        "kind": "int",
+        "default": 10,
+        "min": 1,
+        "max": 2147483647
+      }
+    ]
+  }
+}

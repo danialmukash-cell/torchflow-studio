@@ -7,15 +7,29 @@ backwards-compatible with documents saved by Milestone 1.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 
 from .node_specs import NODE_TYPE_IDS
 
-NodeTypeId = str  # validated against NODE_TYPE_IDS in GraphNode
+
+def _require_utf8(value: str) -> str:
+    """JSON escapes can spell a lone surrogate, which no response can carry."""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("Text must be encodable as UTF-8.") from None
+    return value
+
+
+Utf8Str = Annotated[str, AfterValidator(_require_utf8)]
+NodeTypeId = Utf8Str  # validated against NODE_TYPE_IDS in GraphNode
 
 SUPPORTED_SCHEMA_VERSION = 1
+
+MAX_NODES = 1000
+MAX_EDGES = 2000
 
 
 class Vec2(BaseModel):
@@ -39,6 +53,13 @@ class GraphNode(BaseModel):
             )
         return value
 
+    @field_validator("params")
+    @classmethod
+    def _check_param_names(cls, value: dict[str, Any]) -> dict[str, Any]:
+        for name in value:
+            _require_utf8(name)
+        return value
+
 
 class GraphEdge(BaseModel):
     id: str = Field(min_length=1)
@@ -47,10 +68,10 @@ class GraphEdge(BaseModel):
 
 
 class GraphDocument(BaseModel):
-    schemaVersion: int
+    schemaVersion: int = Field(strict=True)
     name: str = Field(default="Untitled network")
-    nodes: list[GraphNode] = Field(default_factory=list)
-    edges: list[GraphEdge] = Field(default_factory=list)
+    nodes: list[GraphNode] = Field(default_factory=list, max_length=MAX_NODES)
+    edges: list[GraphEdge] = Field(default_factory=list, max_length=MAX_EDGES)
 
     @field_validator("schemaVersion")
     @classmethod
@@ -86,7 +107,7 @@ class ValidateResponse(BaseModel):
 
 class GenerateRequest(BaseModel):
     document: GraphDocument
-    className: str = "TorchFlowModel"
+    className: Utf8Str = "TorchFlowModel"
 
 
 class GenerateResponse(BaseModel):
