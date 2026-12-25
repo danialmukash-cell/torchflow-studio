@@ -2,7 +2,8 @@
 
 This is the single source of truth for node types, their parameters,
 and their allowed connection degrees on the Python side. Keep it in
-sync with the TypeScript registry when adding a node type.
+sync with the TypeScript registry when adding a node type; both are
+tested against shared/node-specs.json.
 """
 
 from __future__ import annotations
@@ -30,17 +31,20 @@ class NodeSpec:
     allow_outgoing: bool
 
 
+# Largest signed 32-bit integer.
+MAX_SIZE = 2**31 - 1
+
 NODE_SPECS: dict[str, NodeSpec] = {
     "input": NodeSpec(
         type="input",
-        params=(ParamSpec("features", "int", 784, min=1),),
+        params=(ParamSpec("features", "int", 784, min=1, max=MAX_SIZE),),
         allow_incoming=False,
         allow_outgoing=True,
     ),
     "linear": NodeSpec(
         type="linear",
         params=(
-            ParamSpec("out_features", "int", 128, min=1),
+            ParamSpec("out_features", "int", 128, min=1, max=MAX_SIZE),
             ParamSpec("bias", "boolean", True),
         ),
         allow_incoming=True,
@@ -62,7 +66,7 @@ NODE_SPECS: dict[str, NodeSpec] = {
     ),
     "output": NodeSpec(
         type="output",
-        params=(ParamSpec("classes", "int", 10, min=1),),
+        params=(ParamSpec("classes", "int", 10, min=1, max=MAX_SIZE),),
         allow_incoming=True,
         allow_outgoing=False,
     ),

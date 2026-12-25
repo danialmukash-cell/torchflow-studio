@@ -43,7 +43,10 @@ def _coerce_and_check(spec_param, value: object) -> tuple[bool, object, str | No
     if kind == "float":
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return False, value, f"must be a number, got {type(value).__name__}"
-        fv = float(value)
+        try:
+            fv = float(value)
+        except OverflowError:
+            fv = math.inf
         if not math.isfinite(fv):
             return False, value, "must be a finite number"
         if spec_param.min is not None and fv < spec_param.min:
@@ -287,7 +290,6 @@ def _walk_chain(
         return []  # count errors already reported
 
     issues: list[ValidationIssue] = []
-    visited: list[str] = []
     current = input_node
     seen: set[str] = set()
 
@@ -302,7 +304,6 @@ def _walk_chain(
             )
             return issues
         seen.add(current.id)
-        visited.append(current.id)
 
         if current.type == "output":
             break
@@ -340,18 +341,18 @@ def _walk_chain(
         )
         return issues
 
-    if len(visited) != len(by_id):
-        missing = set(by_id) - set(visited)
-        issues.append(
-            ValidationIssue(
-                code="disconnected_nodes",
-                message=(
-                    "These nodes are not reachable from the Input node: "
-                    + ", ".join(sorted(missing))
-                    + "."
-                ),
+    for node in by_id.values():
+        if node.id not in seen:
+            issues.append(
+                ValidationIssue(
+                    code="disconnected_nodes",
+                    message=(
+                        f'Node "{node.id}" ({node.type}) is not reachable '
+                        "from the Input node."
+                    ),
+                    nodeId=node.id,
+                )
             )
-        )
 
     return issues
 
@@ -472,6 +473,44 @@ def infer_shapes(
     return issues, shapes
 
 
+# About 4 GB of float32 weights.
+MAX_PARAMETERS = 1_000_000_000
+
+
+def check_parameter_count(
+    doc: GraphDocument, shapes: dict[str, list[int]]
+) -> list[ValidationIssue]:
+    """Report the Linear layer that takes the model past MAX_PARAMETERS.
+
+    Expects `shapes` in the order infer_shapes fills it, from Input to Output.
+    """
+    by_id = {n.id: n for n in doc.nodes}
+    parent = {edge.target: edge.source for edge in doc.edges}
+    total = 0
+
+    for node_id, shape in shapes.items():
+        node = by_id[node_id]
+        if node.type != "linear":
+            continue
+        out_features = shape[0]
+        total += shapes[parent[node_id]][0] * out_features
+        if node.params.get("bias", True):
+            total += out_features
+        if total > MAX_PARAMETERS:
+            return [
+                ValidationIssue(
+                    code="model_too_large",
+                    message=(
+                        f'Node "{node_id}" (linear) brings the model to {total:,} '
+                        f"parameters; the limit is {MAX_PARAMETERS:,}."
+                    ),
+                    nodeId=node_id,
+                )
+            ]
+
+    return []
+
+
 # ---------------------------------------------------------------------------
 # Public entry point
 # ---------------------------------------------------------------------------
@@ -482,16 +521,13 @@ def validate_document(
 ) -> tuple[list[ValidationIssue], dict[str, list[int]], dict[str, str]]:
     """Return (errors, shapes, nodeErrors). Shapes are only populated for
     nodes whose shape inference succeeded."""
-    param_issues = validate_all_params(doc)
-    if param_issues:
-        return param_issues, {}, _node_error_map(param_issues)
+    issues = validate_all_params(doc) + validate_structure(doc)
+    if issues:
+        return issues, {}, _node_error_map(issues)
 
-    structural_issues = validate_structure(doc)
-    if structural_issues:
-        return structural_issues, {}, _node_error_map(structural_issues)
-
-    shape_issues, shapes = infer_shapes(doc)
-    return shape_issues, shapes, _node_error_map(shape_issues)
+    issues, shapes = infer_shapes(doc)
+    issues += check_parameter_count(doc, shapes)
+    return issues, shapes, _node_error_map(issues)
 
 
 def _node_error_map(issues: Iterable[ValidationIssue]) -> dict[str, str]:

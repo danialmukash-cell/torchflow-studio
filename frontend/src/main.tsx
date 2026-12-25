@@ -1,8 +1,9 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
-import './index.css';
 import '@xyflow/react/dist/style.css';
+// Must follow the React Flow styles, which it overrides at equal specificity.
+import './index.css';
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Root container #root was not found.');

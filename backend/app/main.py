@@ -14,8 +14,11 @@ from __future__ import annotations
 
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from .generator import generate_code
 from .schemas import (
@@ -30,7 +33,11 @@ from .validation import ShapeError, validate_document
 
 VERSION = "0.2.0"
 
-DEFAULT_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+# Vite's default ports for `npm run dev` and `npm run preview`.
+DEFAULT_ORIGINS = (
+    "http://localhost:5173,http://127.0.0.1:5173,"
+    "http://localhost:4173,http://127.0.0.1:4173"
+)
 
 
 def _cors_origins() -> list[str]:
@@ -45,6 +52,16 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_: Request, exc: RequestValidationError) -> JSONResponse:
+    # FastAPI's own handler echoes `input`, which may be NaN or a lone surrogate.
+    errors = [
+        {key: value for key, value in error.items() if key != "input"}
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
 
 
 @app.get("/api/health", response_model=HealthResponse)
