@@ -34,6 +34,9 @@ export const CATEGORY_LABELS: Record<NodeCategory, string> = {
   activation: 'Activations',
 };
 
+/** Largest signed 32-bit integer; the backend enforces the same limit. */
+const MAX_SIZE = 2 ** 31 - 1;
+
 /**
  * The single source of truth for node types. Adding a node type means adding an
  * entry here — the palette, inspector form, canvas node, and JSON validator all
@@ -56,6 +59,7 @@ export const NODE_TYPE_SPECS: Record<NodeTypeId, NodeTypeSpec> = {
         kind: 'int',
         defaultValue: 784,
         min: 1,
+        max: MAX_SIZE,
         step: 1,
         help: 'Size of the flattened input vector (784 for 28×28 images).',
       },
@@ -77,6 +81,7 @@ export const NODE_TYPE_SPECS: Record<NodeTypeId, NodeTypeSpec> = {
         kind: 'int',
         defaultValue: 128,
         min: 1,
+        max: MAX_SIZE,
         step: 1,
       },
       { key: 'bias', label: 'Bias', kind: 'boolean', defaultValue: true },
@@ -169,6 +174,7 @@ export const NODE_TYPE_SPECS: Record<NodeTypeId, NodeTypeSpec> = {
         kind: 'int',
         defaultValue: 10,
         min: 1,
+        max: MAX_SIZE,
         step: 1,
       },
     ],

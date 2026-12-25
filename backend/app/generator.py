@@ -16,15 +16,21 @@ The function returns text. It is NEVER exec'd by the server.
 from __future__ import annotations
 
 import keyword
+import unicodedata
 
 from .schemas import GraphDocument, GraphNode
 from .validation import ShapeError, graph_order
 
-RESERVED_CLASS_NAMES = {"nn", "torch"}
+RESERVED_CLASS_NAMES = {"nn", "torch", "super", "__debug__"}
 
 
 def _validate_class_name(name: str) -> str:
-    if not name.isidentifier() or keyword.iskeyword(name):
+    # Python reads identifiers in NFKC form, so a fullwidth "nn" would shadow torch.nn.
+    if (
+        not unicodedata.is_normalized("NFKC", name)
+        or not name.isidentifier()
+        or keyword.iskeyword(name)
+    ):
         raise ShapeError(
             f'"{name}" is not a valid Python class name. Use letters, digits, '
             "and underscores; the name must start with a letter."

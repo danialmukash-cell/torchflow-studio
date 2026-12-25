@@ -84,3 +84,13 @@ def test_generated_model_has_correct_linear_in_features() -> None:
     assert isinstance(first_linear, torch.nn.Linear)
     assert first_linear.in_features == 784
     assert first_linear.out_features == 128
+
+
+@pytest.mark.parametrize(
+    "document",
+    [pytest.param(doc, id=key) for key, doc in fx.shared_json("example-graphs.json").items()],
+)
+def test_bundled_example_forward_pass(document: dict) -> None:
+    params = {node["type"]: node["params"] for node in document["nodes"]}
+    output = _forward_shape(document, (2, params["input"]["features"]))
+    assert output == (2, params["output"]["classes"])

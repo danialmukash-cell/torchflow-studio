@@ -17,7 +17,7 @@ export function NodePalette() {
         <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
           Node palette
         </h2>
-        <p className="mt-1 text-[11px] leading-snug text-slate-500">
+        <p className="mt-1 text-[11px] leading-snug text-slate-400">
           Drag onto the canvas, or click to append.
         </p>
       </div>
@@ -31,7 +31,7 @@ export function NodePalette() {
 
           return (
             <div key={category}>
-              <h3 className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              <h3 className="mb-2 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                 {CATEGORY_LABELS[category]}
               </h3>
               <ul className="space-y-1.5">
@@ -70,7 +70,7 @@ export function NodePalette() {
         })}
       </div>
 
-      <p className="border-t border-slate-800 p-3 text-[11px] leading-snug text-slate-500">
+      <p className="border-t border-slate-800 p-3 text-[11px] leading-snug text-slate-400">
         Connect two paths to Add to sum tensors of the same shape.
       </p>
     </aside>

@@ -86,3 +86,12 @@ def test_invalid_merge(invalid):
     result = client.post("/api/generate", json={"document": doc}).json()
     assert not result["valid"]
     assert result["code"] is None
+
+
+def test_cycle_through_add_marks_a_node_of_the_loop():
+    doc = residual_document()
+    doc["edges"][-1]["source"] = "sum"
+    result = client.post("/api/validate", json={"document": doc}).json()
+    assert [error["code"] for error in result["errors"]] == ["cycle"]
+    assert set(result["nodeErrors"]) <= {"sum", "relu", "proj"}
+    assert result["nodeErrors"]

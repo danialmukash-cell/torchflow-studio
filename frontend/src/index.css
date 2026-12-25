@@ -20,12 +20,18 @@ body {
 
 /* ---- React Flow dark theme adjustments ---- */
 
+.react-flow {
+  --xy-edge-stroke: #64748b;
+  --xy-edge-stroke-width: 2;
+  --xy-edge-stroke-selected: #38bdf8;
+}
+
 .react-flow__attribution {
   background: transparent;
 }
 
 .react-flow__attribution a {
-  color: #334155;
+  color: #94a3b8;
 }
 
 .react-flow__controls {
@@ -52,8 +58,9 @@ body {
   border-radius: 6px;
 }
 
-.react-flow__edge.selected .react-flow__edge-path {
-  stroke: #38bdf8;
+.react-flow__node.selectable:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
 }
 
 .react-flow__handle {

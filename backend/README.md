@@ -29,7 +29,7 @@ The server listens on <http://127.0.0.1:8000>. Interactive docs at
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `TORCHFLOW_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated allowed origins |
+| `TORCHFLOW_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173` | Comma-separated allowed origins; the defaults cover `npm run dev` and `npm run preview` |
 
 ## Endpoints
 
@@ -53,15 +53,27 @@ Response:
 }
 ```
 
-If the document is invalid, `valid` is `false`, `errors` lists every
-issue with `code`, `message`, and optional `nodeId` / `edgeId`, and
+If the document is invalid, `valid` is `false`, `errors` lists the
+issues found with `code`, `message`, and optional `nodeId` / `edgeId`, and
 `nodeErrors` maps node ids to their first error for canvas badging.
+Connection checks are skipped while ids or edges are broken, and shapes
+are checked only once everything else passes.
 
 Error codes: `unknown_param`, `invalid_param`, `missing_input`,
 `multiple_inputs`, `missing_output`, `multiple_outputs`, `branching`,
-`dangling_edge`, `self_loop`, `duplicate_node_id`, `duplicate_edge_id`,
-`broken_chain`, `cycle`, `disconnected_nodes`, `empty_graph`,
-`invalid_connection`, `shape_error`.
+`add_inputs`, `dangling_edge`, `self_loop`, `duplicate_node_id`,
+`duplicate_edge_id`, `broken_chain`, `disconnected_nodes`, `empty_graph`,
+`invalid_connection`, `shape_error`, `model_too_large`. A detached loop is
+reported as `disconnected_nodes`, one issue per node.
+
+Limits:
+
+- `features`, `out_features` and `classes` go up to 2147483647.
+- The Linear layers may hold 1,000,000,000 parameters in total, about 4 GB
+  of float32 weights. Beyond that, `model_too_large` names the layer that
+  crosses the limit.
+- A document may have 1000 nodes and 2000 edges. A larger one gets HTTP 422,
+  like any request that does not match the schema.
 
 ### `POST /api/generate`
 
@@ -73,7 +85,8 @@ Response on success:
 ```
 
 If validation fails, `valid` is `false`, `errors` is populated, and
-`code` is `null`.
+`code` is `null`. A `className` that Python cannot use, or that would shadow
+a name the module needs (`nn`, `torch`, `super`), gives `codegen_error`.
 
 ## Test suite
 
@@ -83,12 +96,14 @@ pytest
 
 Covers: health, param validation, structural validation, shape
 inference, codegen output, and (with `torch` installed) forward-pass
-execution of every bundled example on CPU.
+execution of every bundled example on CPU. The examples and the node table
+come from `shared/`, which the frontend tests read as well.
 
 ## Adding a node type
 
 Add a `NodeSpec` to `app/node_specs.py`, add the corresponding case to
 `_apply_shape` in `app/validation.py`, and add a branch to
 `_emit_layer_init` in `app/generator.py`. Mirror the entry in
-`frontend/src/graph/nodeRegistry.ts`. Existing schema v1 documents
+`frontend/src/graph/nodeRegistry.ts` and `shared/node-specs.json`; the
+tests fail if they differ. Existing schema v1 documents
 remain valid — a new node type is additive.

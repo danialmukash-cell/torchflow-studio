@@ -3,8 +3,17 @@ unchanged and also passed straight to validate_document()."""
 
 from __future__ import annotations
 
+import json
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
+
+SHARED_DIR = Path(__file__).resolve().parents[2] / "shared"
+
+
+def shared_json(filename: str) -> dict[str, Any]:
+    """Load a file the frontend test suite checks itself against too."""
+    return json.loads((SHARED_DIR / filename).read_text(encoding="utf-8"))
 
 
 def mlp_document() -> dict[str, Any]:
