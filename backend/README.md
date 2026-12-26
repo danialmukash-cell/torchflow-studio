@@ -102,8 +102,9 @@ come from `shared/`, which the frontend tests read as well.
 ## Adding a node type
 
 Add a `NodeSpec` to `app/node_specs.py`, add the corresponding case to
-`_apply_shape` in `app/validation.py`, and add a branch to
-`_emit_layer_init` in `app/generator.py`. Mirror the entry in
-`frontend/src/graph/nodeRegistry.ts` and `shared/node-specs.json`; the
-tests fail if they differ. Existing schema v1 documents
-remain valid — a new node type is additive.
+`_apply_shape` in `app/validation.py`, and add the type to `LAYER_TYPES`
+and a branch to `_emit_layer_init` in `app/generator.py`. Mirror the entry in
+`frontend/src/graph/nodeRegistry.ts` and `shared/node-specs.json`, and add
+the type to `Kind` and `Layer` in `backend-rust/src/graph.rs`; the tests fail
+if the node tables differ. Existing schema v1 documents remain valid — a new
+node type is additive.

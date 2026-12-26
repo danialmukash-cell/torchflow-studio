@@ -1,9 +1,17 @@
+use crate::object::Object;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::value::RawValue;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+// The Python reference enforces the same limits.
+const MAX_NODES: usize = 1000;
+const MAX_EDGES: usize = 2000;
+const MAX_SIZE: i64 = i32::MAX as i64;
+/// About 4 GB of float32 weights.
+const MAX_PARAMETERS: i64 = 1_000_000_000;
+
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+#[serde(try_from = "String")]
 enum Kind {
     Input,
     Linear,
@@ -16,6 +24,17 @@ enum Kind {
 }
 
 impl Kind {
+    const ALL: [Self; 8] = [
+        Self::Input,
+        Self::Linear,
+        Self::Relu,
+        Self::Sigmoid,
+        Self::Tanh,
+        Self::Flatten,
+        Self::Dropout,
+        Self::Output,
+    ];
+
     fn name(self) -> &'static str {
         match self {
             Self::Input => "input",
@@ -40,6 +59,22 @@ impl Kind {
     }
 }
 
+impl TryFrom<String> for Kind {
+    type Error = String;
+
+    fn try_from(name: String) -> Result<Self, String> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.name() == name)
+            .ok_or_else(|| {
+                format!(
+                    "Node type {name:?} is not supported. Allowed: {}.",
+                    Self::ALL.map(Self::name).join(", ")
+                )
+            })
+    }
+}
+
 #[derive(Deserialize)]
 struct Position {
     #[serde(rename = "x")]
@@ -54,9 +89,10 @@ struct Node {
     #[serde(rename = "type")]
     kind: Kind,
     #[serde(rename = "position")]
-    _position: Position,
+    _position: Object<Position>,
+    /// Kept as JSON text: parsing would lose the exact value of a large number.
     #[serde(default)]
-    params: Map<String, Value>,
+    params: BTreeMap<String, Box<RawValue>>,
 }
 
 #[derive(Deserialize)]
@@ -73,9 +109,9 @@ pub struct Graph {
     #[serde(default = "default_name")]
     pub name: String,
     #[serde(default)]
-    nodes: Vec<Node>,
+    nodes: Vec<Object<Node>>,
     #[serde(default)]
-    edges: Vec<Edge>,
+    edges: Vec<Object<Edge>>,
 }
 
 fn default_name() -> String {
@@ -126,7 +162,7 @@ pub struct Analysis {
     pub layers: Vec<Layer>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Layer {
     Linear { input: i64, output: i64, bias: bool },
     Relu,
@@ -136,7 +172,7 @@ pub enum Layer {
     Dropout(f64),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Operation {
     Input(i64),
     Output(i64),
@@ -144,15 +180,29 @@ enum Operation {
     Pass(Layer),
 }
 
-fn value_kind(value: &Value) -> &'static str {
-    match value {
-        Value::Null => "NoneType",
-        Value::Bool(_) => "bool",
-        Value::String(_) => "str",
-        Value::Array(_) => "list",
-        Value::Object(_) => "dict",
-        Value::Number(n) if n.is_f64() => "float",
-        Value::Number(_) => "int",
+/// 1234567 becomes "1,234,567".
+fn grouped(number: i64) -> String {
+    let digits = number.to_string();
+    let mut text = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
+/// Python's name for the type of a JSON value.
+fn value_kind(json: &str) -> &'static str {
+    match json.as_bytes()[0] {
+        b'n' => "NoneType",
+        b't' | b'f' => "bool",
+        b'"' => "str",
+        b'[' => "list",
+        b'{' => "dict",
+        _ if json.contains(['.', 'e', 'E']) => "float",
+        _ => "int",
     }
 }
 
@@ -188,19 +238,21 @@ impl Node {
             );
         }
         let mut dimension = |key: &str, default: i64| {
-            if let Some(value) = self.params.get(key) {
-                match value.as_i64() {
-                    Some(n) if n >= 1 => return n,
-                    Some(_) => issues.push(self.param_error(key, "must be >= 1")),
-                    None if value.is_u64() => {
-                        issues.push(self.param_error(key, format!("must be <= {}", i64::MAX)))
-                    }
-                    None => issues.push(self.param_error(
-                        key,
-                        format!("must be an integer, got {}", value_kind(value)),
-                    )),
-                }
-            }
+            let Some(value) = self.params.get(key) else {
+                return default;
+            };
+            let json = value.get();
+            let problem = match value_kind(json) {
+                "int" => match json.parse() {
+                    Ok(size @ 1..=MAX_SIZE) => return size,
+                    Ok(..=0) => "must be >= 1".into(),
+                    // Beyond 64 bits only the sign tells which limit is broken.
+                    Err(_) if json.starts_with('-') => "must be >= 1".into(),
+                    _ => format!("must be <= {MAX_SIZE}"),
+                },
+                other => format!("must be an integer, got {other}"),
+            };
+            issues.push(self.param_error(key, problem));
             default
         };
         match self.kind {
@@ -208,28 +260,31 @@ impl Node {
             Kind::Output => Operation::Output(dimension("classes", 10)),
             Kind::Linear => {
                 let width = dimension("out_features", 128);
-                let bias = self.params.get("bias").is_none_or(|value| {
-                    value.as_bool().unwrap_or_else(|| {
-                        issues.push(self.param_error(
-                            "bias",
-                            format!("must be a boolean, got {}", value_kind(value)),
-                        ));
-                        true
-                    })
-                });
+                let bias = self
+                    .params
+                    .get("bias")
+                    .is_none_or(|value| match value.get() {
+                        "true" => true,
+                        "false" => false,
+                        other => {
+                            let problem = format!("must be a boolean, got {}", value_kind(other));
+                            issues.push(self.param_error("bias", problem));
+                            true
+                        }
+                    });
                 Operation::Linear(width, bias)
             }
             Kind::Dropout => {
                 let p = self.params.get("p").map_or(0.5, |value| {
-                    match value.as_f64() {
-                        Some(p) if (0.0..=0.99).contains(&p) => return p,
-                        Some(p) if p < 0.0 => issues.push(self.param_error("p", "must be >= 0.0")),
-                        Some(_) => issues.push(self.param_error("p", "must be <= 0.99")),
-                        None => issues.push(self.param_error(
-                            "p",
-                            format!("must be a number, got {}", value_kind(value)),
-                        )),
-                    }
+                    let json = value.get();
+                    let problem = match json.parse::<f64>() {
+                        Ok(p) if (0.0..=0.99).contains(&p) => return p,
+                        Ok(p) if p.is_infinite() => "must be a finite number".into(),
+                        Ok(p) if p < 0.0 => "must be >= 0.0".into(),
+                        Ok(_) => "must be <= 0.99".into(),
+                        Err(_) => format!("must be a number, got {}", value_kind(json)),
+                    };
+                    issues.push(self.param_error("p", problem));
                     0.5
                 });
                 Operation::Pass(Layer::Dropout(p))
@@ -249,6 +304,16 @@ impl Graph {
                 "Unsupported schemaVersion {}. This backend supports schemaVersion 1.",
                 self.schema_version
             ));
+        }
+        for (field, count, limit) in [
+            ("nodes", self.nodes.len(), MAX_NODES),
+            ("edges", self.edges.len(), MAX_EDGES),
+        ] {
+            if count > limit {
+                return Err(format!(
+                    "document.{field}: at most {limit} are allowed, got {count}."
+                ));
+            }
         }
         if self.nodes.iter().any(|node| node.id.is_empty()) {
             return Err("Node id must not be empty.".into());
@@ -270,39 +335,39 @@ impl Graph {
             .iter()
             .map(|node| node.operation(&mut errors))
             .collect();
+        let chain = self.chain().unwrap_or_else(|issues| {
+            errors.extend(issues);
+            vec![]
+        });
         let mut shapes = BTreeMap::new();
         let mut layers = vec![];
         if errors.is_empty() {
-            match self.chain() {
-                Ok(chain) => {
-                    // Schema v1 has exactly one feature dimension (excluding batch).
-                    let mut width = 0;
-                    for index in chain {
-                        let node = &self.nodes[index];
-                        match operations[index] {
-                            Operation::Input(features) => width = features,
-                            Operation::Linear(output, bias) => {
-                                layers.push(Layer::Linear {
-                                    input: width,
-                                    output,
-                                    bias,
-                                });
-                                width = output;
-                            }
-                            Operation::Pass(layer) => layers.push(layer),
-                            Operation::Output(classes) if classes != width => {
-                                errors.push(Issue::new("shape_error", format!(
-                                    "Node {:?} (output): Output declares {classes} classes but the incoming shape is [{width}]. Make the previous Linear layer's out_features equal to {classes}, or change this Output node's classes to {width}.", node.id,
-                                )).node(&node.id));
-                                break;
-                            }
-                            Operation::Output(_) => {}
-                        }
-                        shapes.insert(node.id.clone(), [width]);
+            // Schema v1 has exactly one feature dimension (excluding batch).
+            let mut width = 0;
+            for &index in &chain {
+                let node = &self.nodes[index];
+                match operations[index] {
+                    Operation::Input(features) => width = features,
+                    Operation::Linear(output, bias) => {
+                        layers.push(Layer::Linear {
+                            input: width,
+                            output,
+                            bias,
+                        });
+                        width = output;
                     }
+                    Operation::Pass(layer) => layers.push(layer),
+                    Operation::Output(classes) if classes != width => {
+                        errors.push(Issue::new("shape_error", format!(
+                            "Node {:?} (output): Output declares {classes} classes but the incoming shape is [{width}]. Make the previous Linear layer's out_features equal to {classes}, or change this Output node's classes to {width}.", node.id,
+                        )).node(&node.id));
+                        break;
+                    }
+                    Operation::Output(_) => {}
                 }
-                Err(issues) => errors = issues,
+                shapes.insert(node.id.clone(), [width]);
             }
+            errors.extend(self.check_parameter_count(&chain, &layers));
         }
         let mut node_errors = BTreeMap::new();
         for issue in &errors {
@@ -325,6 +390,39 @@ impl Graph {
             },
             layers,
         }
+    }
+
+    /// Reports the Linear layer that takes the model past `MAX_PARAMETERS`.
+    fn check_parameter_count(&self, chain: &[usize], layers: &[Layer]) -> Option<Issue> {
+        let mut total = 0;
+        // The chain starts with the Input node, which is not a layer.
+        for (&index, layer) in chain.iter().skip(1).zip(layers) {
+            let Layer::Linear {
+                input,
+                output,
+                bias,
+            } = *layer
+            else {
+                continue;
+            };
+            // Cannot overflow: both sizes fit in 31 bits, and `total` is within the limit.
+            total += input * output + if bias { output } else { 0 };
+            if total > MAX_PARAMETERS {
+                let id = &self.nodes[index].id;
+                return Some(
+                    Issue::new(
+                        "model_too_large",
+                        format!(
+                            "Node {id:?} (linear) brings the model to {} parameters; the limit is {}.",
+                            grouped(total),
+                            grouped(MAX_PARAMETERS),
+                        ),
+                    )
+                    .node(id),
+                );
+            }
+        }
+        None
     }
 
     fn chain(&self) -> Result<Vec<usize>, Vec<Issue>> {
@@ -491,22 +589,85 @@ impl Graph {
             };
             index = next;
         }
-        if chain.len() != self.nodes.len() {
-            let mut missing: Vec<_> = self
-                .nodes
-                .iter()
-                .zip(visited)
-                .filter_map(|(node, seen)| (!seen).then_some(node.id.as_str()))
-                .collect();
-            missing.sort_unstable();
-            return Err(vec![Issue::new(
-                "disconnected_nodes",
-                format!(
-                    "These nodes are not reachable from the Input node: {}.",
-                    missing.join(", "),
-                ),
-            )]);
+        let unreachable: Vec<_> = self
+            .nodes
+            .iter()
+            .zip(visited)
+            .filter(|(_, seen)| !seen)
+            .map(|(node, _)| {
+                Issue::new(
+                    "disconnected_nodes",
+                    format!(
+                        "Node {:?} ({}) is not reachable from the Input node.",
+                        node.id,
+                        node.kind.name(),
+                    ),
+                )
+                .node(&node.id)
+            })
+            .collect();
+        if unreachable.is_empty() {
+            Ok(chain)
+        } else {
+            Err(unreachable)
         }
-        Ok(chain)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Kind, Node, Operation};
+    use serde_json::{json, Map, Value};
+    use std::collections::BTreeSet;
+
+    fn read(kind: &str, params: Value) -> (Operation, bool) {
+        let node: Node = serde_json::from_value(json!({
+            "id": "n", "type": kind, "position": {"x": 0, "y": 0}, "params": params,
+        }))
+        .unwrap();
+        let mut issues = vec![];
+        let operation = node.operation(&mut issues);
+        (operation, issues.is_empty())
+    }
+
+    /// The Python reference and the editor are tested against the same file.
+    #[test]
+    fn parameter_rules_match_the_shared_table() {
+        let table: Map<String, Value> =
+            serde_json::from_str(include_str!("../../shared/node-specs.json")).unwrap();
+        assert_eq!(
+            Kind::ALL
+                .map(Kind::name)
+                .into_iter()
+                .collect::<BTreeSet<_>>(),
+            table.keys().map(String::as_str).collect(),
+        );
+        for kind in Kind::ALL {
+            let (keys, kind) = (kind.keys(), kind.name());
+            let params = table[kind]["params"].as_array().unwrap();
+            assert!(params.iter().map(|param| &param["key"]).eq(keys), "{kind}");
+            let (default, _) = read(kind, json!({}));
+            for param in params {
+                let key = param["key"].as_str().unwrap();
+                assert_eq!(
+                    read(kind, json!({key: param["default"]})),
+                    (default, true),
+                    "default of {kind}.{key}"
+                );
+                for (bound, outward) in [("min", -1), ("max", 1)] {
+                    let limit = &param[bound];
+                    if limit.is_null() {
+                        continue;
+                    }
+                    let beyond = if param["kind"] == "int" {
+                        json!(limit.as_i64().unwrap() + outward)
+                    } else {
+                        json!(limit.as_f64().unwrap() + outward as f64 * 1e-9)
+                    };
+                    assert!(read(kind, json!({key: limit})).1, "{kind}.{key} {limit}");
+                    assert!(!read(kind, json!({key: beyond})).1, "{kind}.{key} {beyond}");
+                }
+            }
+        }
     }
 }

@@ -23,7 +23,7 @@ fn check_class_name(name: &str) -> Result<(), String> {
     if !name.nfkc().eq(name.chars()) {
         return Err(format!("{name:?} is not a normalized Python class name."));
     }
-    if ["nn", "torch", "__debug__"].contains(&name) {
+    if ["nn", "torch", "super", "__debug__"].contains(&name) {
         return Err(format!("{name:?} is a reserved name; choose another."));
     }
     Ok(())
@@ -71,7 +71,18 @@ mod tests {
     #[test]
     fn rejects_identifier_aliases_and_reserved_names() {
         assert!(generate("Graph", &[], "ｎｎ").is_err());
+        assert!(generate("Graph", &[], "super").is_err());
         assert!(generate("Graph", &[], "__debug__").is_err());
         assert!(generate("Graph", &[], "Модель_1").is_ok());
+        // Python 3.11 does not take these characters, which newer Unicode allows.
+        for name in [
+            "a\u{200c}b",
+            "a\u{200d}b",
+            "a\u{30fb}b",
+            "\u{1c89}",
+            "名\u{31350}",
+        ] {
+            assert!(generate("Graph", &[], name).is_err(), "{name:?}");
+        }
     }
 }

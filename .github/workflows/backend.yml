@@ -64,4 +64,4 @@ jobs:
             cat /tmp/torchflow-server.log
             exit 1
           fi
-          pytest -q tests/test_health.py tests/test_validate.py tests/test_generate.py tests/test_roundtrip_execution.py
+          pytest -q

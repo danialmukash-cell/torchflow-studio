@@ -1,5 +1,6 @@
 mod codegen;
 mod graph;
+mod object;
 
 use axum::{
     extract::rejection::JsonRejection,
@@ -8,25 +9,28 @@ use axum::{
     Json, Router,
 };
 use graph::{Graph, Issue, Validation};
+use object::Object;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{env, net::SocketAddr};
 use tower_http::cors::CorsLayer;
 
-const DEFAULT_ORIGINS: &str = "http://localhost:5173,http://127.0.0.1:5173";
+/// Vite's default ports for `npm run dev` and `npm run preview`.
+const DEFAULT_ORIGINS: &str = "http://localhost:5173,http://127.0.0.1:5173,\
+    http://localhost:4173,http://127.0.0.1:4173";
 type BadRequest = (StatusCode, Json<Value>);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Request {
-    document: Graph,
+    document: Object<Graph>,
     #[serde(default = "default_class_name")]
     class_name: String,
 }
 
 #[derive(Deserialize)]
 struct ValidateRequest {
-    document: Graph,
+    document: Object<Graph>,
 }
 
 #[derive(Serialize)]
@@ -63,9 +67,9 @@ async fn health() -> Json<Value> {
 }
 
 async fn validate(
-    body: Result<Json<ValidateRequest>, JsonRejection>,
+    body: Result<Json<Object<ValidateRequest>>, JsonRejection>,
 ) -> Result<Json<Validation>, BadRequest> {
-    let graph = decode(body)?.document;
+    let Object(ValidateRequest { document: graph }) = decode(body)?;
     graph
         .check_schema()
         .map_err(|err| bad_request(StatusCode::UNPROCESSABLE_ENTITY, err))?;
@@ -73,12 +77,12 @@ async fn validate(
 }
 
 async fn generate(
-    body: Result<Json<Request>, JsonRejection>,
+    body: Result<Json<Object<Request>>, JsonRejection>,
 ) -> Result<Json<Generation>, BadRequest> {
-    let Request {
+    let Object(Request {
         document,
         class_name,
-    } = decode(body)?;
+    }) = decode(body)?;
     document
         .check_schema()
         .map_err(|err| bad_request(StatusCode::UNPROCESSABLE_ENTITY, err))?;

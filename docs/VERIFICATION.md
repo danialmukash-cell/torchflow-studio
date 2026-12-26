@@ -65,3 +65,20 @@ Fixed JSON download document shadowing, tightened parameter validation and graph
 - npm lockfile added; CI installs with `npm ci`.
 - History is deliberately limited to 100 document snapshots and is session-local.
   Undo/redo invalidates cached API results; a layout drag itself preserves them.
+
+## Rust rules brought in line with Python — 2026-12-26
+
+- The 125 tests of the Python suite passed on FastAPI and, over HTTP, on the
+  locally built Rust server (Windows, Rust 1.101.0), including CPU forward passes
+  of the exported models. CI now runs the whole suite against the Rust server.
+- Rust formatting, Clippy with warnings denied, the locked build and both unit
+  tests passed.
+- 47,044 random requests, valid and broken, were sent to both servers. Statuses,
+  issues, shapes and the syntax trees of generated code matched, except for
+  input the editor does not send: issues about several unknown parameters of one
+  node come in another order, Rust refuses a coordinate given as text or a
+  boolean, and a dropout of `-0` is written as `-0.0`. Rust also refuses a graph
+  name with half of a surrogate pair, which Python accepts.
+- Browser against `npm run preview` (port 4173) and the Rust server: two nodes
+  left unconnected were marked one by one, a model of 1.57 billion parameters
+  named the layer to blame, and the MLP example generated its module.
