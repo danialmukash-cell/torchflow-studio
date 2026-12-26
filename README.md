@@ -21,11 +21,12 @@ and (soon) train it — without writing boilerplate.
 | Edit node parameters (Inspector) | ✅ |
 | Rename graph | ✅ |
 | Undo / redo (100 actions, including node dragging) | ✅ |
-| Single-path connection rules with error messages | ✅ |
+| Residual connections (Add node) | ✅ |
+| Connection rules with error messages | ✅ |
 | Autosave to `localStorage` + restore on reload | ✅ |
 | Download graph as JSON | ✅ |
 | Upload graph JSON (schema-validated) | ✅ |
-| Two bundled example networks | ✅ |
+| Three bundled example networks | ✅ |
 | Live graph JSON inspector panel | ✅ |
 | Tensor shape propagation | ✅ Rust |
 | PyTorch code generation | ✅ Rust |
@@ -119,18 +120,20 @@ The application server itself never executes generated code.
   for that copy, autosave stays off; the bar at the top lets you download the
   graph and then turn autosave on.
 
-## Connection rules (Milestone 1 and 2)
+## Residual connections
 
-Milestone 1 supports **sequential single-path** networks only:
+Choose **Residual block (4 → 4)** in the example menu, then select **Validate** and
+**Generate PyTorch**. The exported module computes `x + relu(linear(x))`. The API
+tests compare such models with hand-written PyTorch modules on CPU: outputs and
+input gradients are equal for the same parameters and batches of 1, 4 and 17.
 
-- Exactly one `Input` and one `Output` are expected.
-- Each node accepts at most **one** incoming and **one** outgoing connection.
-- No self-loops, no cycles, no branching.
-- `Input` cannot have incoming connections; `Output` cannot have outgoing ones.
+- A graph has one Input and one Output, and every node lies on a path between them.
+- A node may feed several others. Only Add takes two connections: they come from
+  different nodes and have the same shape.
+- Validation marks the node at fault: a missing or extra input, a cycle, or an Add
+  whose inputs differ. The message names both inputs and their shapes.
 
-Rejected connections show an explanation in the bottom-center toast. Both the
-editor and backend currently support sequential graphs only. Residual
-connections are in an open pull request.
+Rejected connections show an explanation in the bottom-center toast.
 
 ## Graph JSON schema (v1)
 
@@ -151,11 +154,11 @@ connections are in an open pull request.
 ```
 
 Allowed `type` values: `input`, `linear`, `relu`, `sigmoid`, `tanh`, `flatten`,
-`dropout`, `output`.
+`dropout`, `add`, `output`.
 
 The loader rejects files with an unsupported `schemaVersion`, unknown node
 types, invalid parameter values, duplicate ids, edges pointing at missing
-nodes, cycles, and unsupported branching.
+nodes, cycles, and excess inputs.
 
 ## Repository layout
 
@@ -180,12 +183,12 @@ by the Python-facing validator and generator in Milestone 2.
 - **Validation** tab shows errors and tensor shapes (excluding batch dimension).
 - **PyTorch** tab displays the generated Python and lets you download `torchflow_model.py`.
 - Structural and parameter edits clear cached results. Dragging nodes does not.
-- There is no training, inference endpoint, branching DAG, or arbitrary user code execution.
+- There is no training, inference endpoint, or arbitrary user code execution.
 
 ## Known limitations
 
 - Desktop-first layout; there is no mobile layout yet.
-- Shape inference currently supports sequential flat feature vectors; CNNs and multi-dimensional tensors are not implemented.
+- Shape inference currently supports flat feature vectors; CNNs and multi-dimensional tensors are not implemented.
 - You can import incomplete graphs to keep editing. Backend validation must pass
   before you can generate Python.
 - Undo history is session-local and is not included in JSON exports or autosave.
@@ -196,8 +199,9 @@ by the Python-facing validator and generator in Milestone 2.
   `GET /api/health`; tensor shape propagation; PyTorch `nn.Module` generation.
 - **Milestone 3 (implemented)** — Rust backend, API tests through real CPU forward
   passes, and a browser smoke check for generation and download.
-- **Next** — validate and export a branching model with a residual connection,
-  including diagnostics that point to the exact incompatible edge.
+- **Residual connections (implemented)** — the Add node in the editor and in both
+  backends, with errors that name the two inputs whose shapes differ.
+- **Next** — local training and metrics.
 
 ## Verification
 

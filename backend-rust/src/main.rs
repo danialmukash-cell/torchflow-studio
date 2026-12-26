@@ -88,7 +88,7 @@ async fn generate(
         .map_err(|err| bad_request(StatusCode::UNPROCESSABLE_ENTITY, err))?;
     let analysis = document.analyze();
     let (code, class_name, errors) = if analysis.validation.valid {
-        match codegen::generate(&document.name, &analysis.layers, &class_name) {
+        match codegen::generate(&document.name, &analysis.steps, &class_name) {
             Ok(code) => (Some(code), Some(class_name), vec![]),
             Err(message) => (None, None, vec![Issue::new("codegen_error", message)]),
         }

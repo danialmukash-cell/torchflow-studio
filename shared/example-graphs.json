@@ -242,5 +242,90 @@
         "target": "binary-output"
       }
     ]
+  },
+  "residual": {
+    "schemaVersion": 1,
+    "name": "Residual block",
+    "nodes": [
+      {
+        "id": "input",
+        "type": "input",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "params": {
+          "features": 4
+        }
+      },
+      {
+        "id": "projection",
+        "type": "linear",
+        "position": {
+          "x": 220,
+          "y": 110
+        },
+        "params": {
+          "out_features": 4,
+          "bias": true
+        }
+      },
+      {
+        "id": "activation",
+        "type": "relu",
+        "position": {
+          "x": 220,
+          "y": 220
+        },
+        "params": {}
+      },
+      {
+        "id": "sum",
+        "type": "add",
+        "position": {
+          "x": 0,
+          "y": 330
+        },
+        "params": {}
+      },
+      {
+        "id": "output",
+        "type": "output",
+        "position": {
+          "x": 0,
+          "y": 440
+        },
+        "params": {
+          "classes": 4
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "res-edge-1",
+        "source": "input",
+        "target": "projection"
+      },
+      {
+        "id": "res-edge-2",
+        "source": "projection",
+        "target": "activation"
+      },
+      {
+        "id": "res-edge-3",
+        "source": "activation",
+        "target": "sum"
+      },
+      {
+        "id": "res-edge-4",
+        "source": "sum",
+        "target": "output"
+      },
+      {
+        "id": "skip",
+        "source": "input",
+        "target": "sum"
+      }
+    ]
   }
 }

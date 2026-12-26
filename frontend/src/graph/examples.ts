@@ -2,7 +2,7 @@ import type { GraphDocument, GraphNode, NodeTypeId, ParamMap } from '../types/gr
 import { GRAPH_SCHEMA_VERSION } from '../types/graph';
 import { createDefaultParams } from './nodeRegistry';
 
-export type ExampleKey = 'mlp-classifier' | 'binary-classifier';
+export type ExampleKey = 'mlp-classifier' | 'binary-classifier' | 'residual';
 
 export type ExampleDefinition = {
   key: ExampleKey;
@@ -58,6 +58,15 @@ const binaryNodes: GraphNode[] = [
   node('binary-output', 'output', 660, { classes: 1 }),
 ];
 
+const residualNodes = [
+  node('input', 'input', 0, { features: 4 }),
+  node('projection', 'linear', 110, { out_features: 4 }),
+  node('activation', 'relu', 220),
+  node('sum', 'add', 330),
+  node('output', 'output', 440, { classes: 4 }),
+];
+residualNodes[1].position.x = residualNodes[2].position.x = 220;
+
 export const EXAMPLES: ExampleDefinition[] = [
   {
     key: 'mlp-classifier',
@@ -81,6 +90,17 @@ export const EXAMPLES: ExampleDefinition[] = [
       name: 'Binary classifier',
       nodes: binaryNodes,
       edges: chain(binaryNodes, 'binary'),
+    },
+  },
+  {
+    key: 'residual',
+    label: 'Residual block (4 → 4)',
+    description: 'Add the input to its learned projection after ReLU.',
+    document: {
+      schemaVersion: GRAPH_SCHEMA_VERSION,
+      name: 'Residual block',
+      nodes: residualNodes,
+      edges: [...chain(residualNodes, 'res'), { id: 'skip', source: 'input', target: 'sum' }],
     },
   },
 ];

@@ -31,9 +31,6 @@ def _changed_mlp(nodes: tuple = (), edges: tuple = (), without: tuple = ()) -> d
     return doc
 
 
-SINGLE_PATH = "Milestone 1/2 support sequential single-path graphs only."
-
-
 @pytest.mark.parametrize(
     "document, expected",
     [
@@ -44,6 +41,11 @@ SINGLE_PATH = "Milestone 1/2 support sequential single-path graphs only."
         ),
         (
             _changed_mlp(edges=(("e1", "l2", "out"),)),
+            [("duplicate_edge_id", "e1", 'Duplicate edge id "e1".')],
+        ),
+        (
+            # The repeated id belongs to a needed edge: l2 and out do have one.
+            _changed_mlp(edges=(("e1", "l2", "out"),), without=("e4",)),
             [("duplicate_edge_id", "e1", 'Duplicate edge id "e1".')],
         ),
         (
@@ -62,6 +64,16 @@ SINGLE_PATH = "Milestone 1/2 support sequential single-path graphs only."
             [
                 ("missing_input", None, "Graph must contain exactly one Input node."),
                 ("missing_output", None, "Graph must contain exactly one Output node."),
+                (
+                    "disconnected_nodes",
+                    "l1",
+                    'Node "l1" (linear) has no incoming edge but is not the Input node.',
+                ),
+                (
+                    "broken_chain",
+                    "l2",
+                    'Node "l2" (linear) has no outgoing edge but is not the Output node.',
+                ),
             ],
         ),
         (
@@ -69,6 +81,21 @@ SINGLE_PATH = "Milestone 1/2 support sequential single-path graphs only."
             [
                 ("multiple_inputs", None, "Graph has 2 Input nodes; exactly one is required."),
                 ("multiple_outputs", None, "Graph has 3 Output nodes; exactly one is required."),
+                (
+                    "broken_chain",
+                    "in2",
+                    'Node "in2" (input) has no outgoing edge but is not the Output node.',
+                ),
+                (
+                    "disconnected_nodes",
+                    "out2",
+                    'Node "out2" (output) has no incoming edge but is not the Input node.',
+                ),
+                (
+                    "disconnected_nodes",
+                    "out3",
+                    'Node "out3" (output) has no incoming edge but is not the Input node.',
+                ),
             ],
         ),
         (
@@ -89,8 +116,11 @@ SINGLE_PATH = "Milestone 1/2 support sequential single-path graphs only."
         (
             _changed_mlp(edges=(("x", "l1", "l2"),)),
             [
-                ("branching", "l1", f'Node "l1" has 2 outgoing edges. {SINGLE_PATH}'),
-                ("branching", "l2", f'Node "l2" has 2 incoming edges. {SINGLE_PATH}'),
+                (
+                    "branching",
+                    "l2",
+                    'Node "l2" (linear) has 2 incoming edges, but only an Add node takes more than one.',
+                )
             ],
         ),
         (
@@ -100,7 +130,12 @@ SINGLE_PATH = "Milestone 1/2 support sequential single-path graphs only."
                     "broken_chain",
                     "l2",
                     'Node "l2" (linear) has no outgoing edge but is not the Output node.',
-                )
+                ),
+                (
+                    "disconnected_nodes",
+                    "out",
+                    'Node "out" (output) has no incoming edge but is not the Input node.',
+                ),
             ],
         ),
         (
@@ -109,8 +144,13 @@ SINGLE_PATH = "Milestone 1/2 support sequential single-path graphs only."
                 (
                     "disconnected_nodes",
                     "orphan",
-                    'Node "orphan" (relu) is not reachable from the Input node.',
-                )
+                    'Node "orphan" (relu) has no incoming edge but is not the Input node.',
+                ),
+                (
+                    "broken_chain",
+                    "orphan",
+                    'Node "orphan" (relu) has no outgoing edge but is not the Output node.',
+                ),
             ],
         ),
         (
@@ -120,8 +160,8 @@ SINGLE_PATH = "Milestone 1/2 support sequential single-path graphs only."
                     "shape_error",
                     "out",
                     'Node "out" (output): Output declares 5 classes but the incoming shape is '
-                    "[10]. Make the previous Linear layer's out_features equal to 5, or change "
-                    "this Output node's classes to 10.",
+                    "[10]. Change this Output node's classes to 10, or put a Linear layer with "
+                    "out_features 5 before it.",
                 )
             ],
         ),
@@ -246,9 +286,14 @@ def test_param_and_structure_problems_are_reported_together(client) -> None:
     doc = fx.invalid_no_output()
     doc["nodes"][1]["params"] = {"out_features": 0, "nonsense": 1}
     errors, body = _validate(client, doc)
-    assert errors == [("unknown_param", "l1"), ("invalid_param", "l1"), ("missing_output", None)]
+    assert errors == [
+        ("unknown_param", "l1"),
+        ("invalid_param", "l1"),
+        ("missing_output", None),
+        ("broken_chain", "l2"),
+    ]
     assert body["shapes"] == {}
-    assert body["nodeErrors"] == {"l1": 'Node "l1" (linear): unknown parameter "nonsense".'}
+    assert body["nodeErrors"]["l1"] == 'Node "l1" (linear): unknown parameter "nonsense".'
 
 
 def test_every_node_of_a_detached_loop_is_marked(client) -> None:
@@ -263,4 +308,7 @@ def test_every_node_of_a_detached_loop_is_marked(client) -> None:
     ]
     errors, body = _validate(client, doc)
     assert errors == [("disconnected_nodes", "a"), ("disconnected_nodes", "b")]
-    assert set(body["nodeErrors"]) == {"a", "b"}
+    assert body["nodeErrors"] == {
+        "a": 'Node "a" (relu) is not reachable from the Input node.',
+        "b": 'Node "b" (relu) is not reachable from the Input node.',
+    }

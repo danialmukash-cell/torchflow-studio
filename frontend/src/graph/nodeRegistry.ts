@@ -87,6 +87,16 @@ export const NODE_TYPE_SPECS: Record<NodeTypeId, NodeTypeSpec> = {
       { key: 'bias', label: 'Bias', kind: 'boolean', defaultValue: true },
     ],
   },
+  add: {
+    id: 'add',
+    label: 'Add',
+    category: 'layer',
+    description: 'Sum two tensors with identical shapes.',
+    accent: '#38bdf8',
+    allowIncoming: true,
+    allowOutgoing: true,
+    params: [],
+  },
   relu: {
     id: 'relu',
     label: 'ReLU',
@@ -176,6 +186,7 @@ export const PALETTE_ORDER: NodeTypeId[] = [
   'input',
   'output',
   'linear',
+  'add',
   'flatten',
   'dropout',
   'relu',
@@ -213,7 +224,7 @@ export function summarizeNode(type: NodeTypeId, params: ParamMap): string {
     case 'tanh':
     case 'flatten':
       return 'element-wise';
-    default:
-      return '';
+    case 'add':
+      return 'element-wise sum';
   }
 }

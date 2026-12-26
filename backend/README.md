@@ -8,9 +8,8 @@ code for the TorchFlow Studio frontend.
 - It does **not** execute PyTorch. There is no `/train`, `/predict`, or
   `/run` endpoint, and there will not be until a later milestone.
 - It does **not** `exec` user-supplied code. It only returns code as a
-  string. The only place `exec` appears in the repo is
-  `tests/test_roundtrip_execution.py`, which is a test that proves the
-  generator is correct.
+  string. `exec` appears only in the tests that run generated models to
+  prove the generator is correct.
 
 ## Setup
 
@@ -61,10 +60,12 @@ are checked only once everything else passes.
 
 Error codes: `unknown_param`, `invalid_param`, `missing_input`,
 `multiple_inputs`, `missing_output`, `multiple_outputs`, `branching`,
-`dangling_edge`, `self_loop`, `duplicate_node_id`, `duplicate_edge_id`,
-`broken_chain`, `disconnected_nodes`, `empty_graph`,
-`invalid_connection`, `shape_error`, `model_too_large`. A detached loop is
-reported as `disconnected_nodes`, one issue per node.
+`add_inputs`, `dangling_edge`, `self_loop`, `duplicate_node_id`,
+`duplicate_edge_id`, `broken_chain`, `disconnected_nodes`, `empty_graph`,
+`invalid_connection`, `cycle`, `shape_error`, `model_too_large`. A loop that
+Input reaches is reported as `cycle` on one of its nodes, a detached one as
+`disconnected_nodes`, one issue per node. An Add node needs edges from two
+different nodes (`add_inputs`); any other node takes one (`branching`).
 
 Limits:
 
@@ -102,9 +103,8 @@ come from `shared/`, which the frontend tests read as well.
 ## Adding a node type
 
 Add a `NodeSpec` to `app/node_specs.py`, add the corresponding case to
-`_apply_shape` in `app/validation.py`, and add the type to `LAYER_TYPES`
-and a branch to `_emit_layer_init` in `app/generator.py`. Mirror the entry in
-`frontend/src/graph/nodeRegistry.ts` and `shared/node-specs.json`, and add
-the type to `Kind` and `Layer` in `backend-rust/src/graph.rs`; the tests fail
-if the node tables differ. Existing schema v1 documents remain valid — a new
-node type is additive.
+`_apply_shape` in `app/validation.py`, and add a branch to `_emit_layer_init`
+in `app/generator.py`. Mirror the entry in `frontend/src/graph/nodeRegistry.ts`
+and `shared/node-specs.json`, and add the type to `Kind` and `Layer` in
+`backend-rust/src/graph.rs`; the tests fail if the node tables differ.
+Existing schema v1 documents remain valid — a new node type is additive.

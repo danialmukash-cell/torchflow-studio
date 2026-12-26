@@ -82,3 +82,19 @@ Fixed JSON download document shadowing, tightened parameter validation and graph
 - Browser against `npm run preview` (port 4173) and the Rust server: two nodes
   left unconnected were marked one by one, a model of 1.57 billion parameters
   named the layer to blame, and the MLP example generated its module.
+
+## Add node in both backends — 2026-12-26
+
+- The 144 tests of the Python suite passed on FastAPI and, over HTTP, on the
+  locally built Rust server. Two residual models exported by each server were
+  compared with hand-written PyTorch modules on CPU: outputs and input gradients
+  are equal for batches of 1, 4 and 17.
+- 32,777 random requests were sent to both servers, 13,707 of them with one to eleven
+  Add nodes. Statuses, issues, shapes and the syntax trees of generated code
+  matched, apart from the differences listed in the previous section.
+- Rust formatting, Clippy with warnings denied, the locked build and both unit
+  tests passed. Frontend: type check, 94 tests and the production build passed.
+- Browser against `npm run preview` (port 4173) and the Rust server: the residual
+  example was validated and exported, two inputs of different width were named on
+  the Add node, a third connection was refused with an explanation, and one undo
+  brought a deleted Add back with its three connections.

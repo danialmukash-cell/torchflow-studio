@@ -32,6 +32,11 @@
       }
     ]
   },
+  "add": {
+    "allowIncoming": true,
+    "allowOutgoing": true,
+    "params": []
+  },
   "relu": {
     "allowIncoming": true,
     "allowOutgoing": true,

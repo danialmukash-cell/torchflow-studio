@@ -71,8 +71,7 @@ export function NodePalette() {
       </div>
 
       <p className="border-t border-slate-800 p-3 text-[11px] leading-snug text-slate-400">
-        Supports a single sequential path: one input, one output,
-        no branching.
+        Connect two paths to Add to sum tensors of the same shape.
       </p>
     </aside>
   );

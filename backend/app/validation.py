@@ -248,113 +248,132 @@ def _check_degrees(
                 )
             )
 
-        if len(incoming[node_id]) > 1:
+        parents = [edge.source for edge in incoming[node_id]]
+        if node.type == "add":
+            if len(parents) != 2 or parents[0] == parents[1]:
+                issues.append(
+                    ValidationIssue(
+                        code="add_inputs",
+                        message=(
+                            f'Node "{node_id}" (add) needs exactly two incoming edges, '
+                            "from two different nodes."
+                        ),
+                        nodeId=node_id,
+                    )
+                )
+        elif len(parents) > 1:
             issues.append(
                 ValidationIssue(
                     code="branching",
                     message=(
-                        f'Node "{node_id}" has {len(incoming[node_id])} incoming edges. '
-                        "Milestone 1/2 support sequential single-path graphs only."
+                        f'Node "{node_id}" ({node.type}) has {len(parents)} incoming '
+                        "edges, but only an Add node takes more than one."
                     ),
                     nodeId=node_id,
                 )
             )
-
-        if len(outgoing[node_id]) > 1:
-            issues.append(
-                ValidationIssue(
-                    code="branching",
-                    message=(
-                        f'Node "{node_id}" has {len(outgoing[node_id])} outgoing edges. '
-                        "Milestone 1/2 support sequential single-path graphs only."
-                    ),
-                    nodeId=node_id,
-                )
-            )
-
-    return issues
-
-
-def _walk_chain(
-    input_node: GraphNode | None,
-    output_node: GraphNode | None,
-    by_id: dict[str, GraphNode],
-    outgoing: dict[str, list[GraphEdge]],
-) -> list[ValidationIssue]:
-    """Follow the single outgoing edge from input until we reach output.
-
-    With degree checks already passed, this proves the graph is a single
-    connected chain covering every node.
-    """
-    if input_node is None or output_node is None:
-        return []  # count errors already reported
-
-    issues: list[ValidationIssue] = []
-    current = input_node
-    seen: set[str] = set()
-
-    while True:
-        if current.id in seen:
-            issues.append(
-                ValidationIssue(
-                    code="cycle",
-                    message=f'Cycle detected involving node "{current.id}".',
-                    nodeId=current.id,
-                )
-            )
-            return issues
-        seen.add(current.id)
-
-        if current.type == "output":
-            break
-
-        next_edges = outgoing[current.id]
-        if not next_edges:
-            issues.append(
-                ValidationIssue(
-                    code="broken_chain",
-                    message=(
-                        f'Node "{current.id}" ({current.type}) has no outgoing edge '
-                        "but is not the Output node."
-                    ),
-                    nodeId=current.id,
-                )
-            )
-            return issues
-
-        next_id = next_edges[0].target
-        if next_id not in by_id:
-            # Already reported by dangling_edge, avoid double-reporting.
-            return issues
-        current = by_id[next_id]
-
-    if current.id != output_node.id:
-        issues.append(
-            ValidationIssue(
-                code="broken_chain",
-                message=(
-                    f'The chain from Input reaches "{current.id}" '
-                    f'(type {current.type}), not the Output node.'
-                ),
-                nodeId=current.id,
-            )
-        )
-        return issues
-
-    for node in by_id.values():
-        if node.id not in seen:
+        elif spec.allow_incoming and not parents:
             issues.append(
                 ValidationIssue(
                     code="disconnected_nodes",
                     message=(
-                        f'Node "{node.id}" ({node.type}) is not reachable '
-                        "from the Input node."
+                        f'Node "{node_id}" ({node.type}) has no incoming edge '
+                        "but is not the Input node."
                     ),
-                    nodeId=node.id,
+                    nodeId=node_id,
+                )
+            )
+
+        if spec.allow_outgoing and not outgoing[node_id]:
+            issues.append(
+                ValidationIssue(
+                    code="broken_chain",
+                    message=(
+                        f'Node "{node_id}" ({node.type}) has no outgoing edge '
+                        "but is not the Output node."
+                    ),
+                    nodeId=node_id,
                 )
             )
 
     return issues
+
+
+def graph_order(doc: GraphDocument) -> tuple[list[GraphNode], dict[str, list[str]]]:
+    """Return the nodes in execution order and the ids of every node's parents.
+
+    A node follows as soon as all its parents are listed. The Rust backend uses
+    the same order, so both export the same code. Nodes on a cycle, or after
+    one, are left out.
+    """
+    by_id = {node.id: node for node in doc.nodes}
+    parents: dict[str, list[str]] = {node_id: [] for node_id in by_id}
+    children: dict[str, list[str]] = {node_id: [] for node_id in by_id}
+    for edge in doc.edges:
+        parents[edge.target].append(edge.source)
+        children[edge.source].append(edge.target)
+
+    waiting_for = {node_id: len(sources) for node_id, sources in parents.items()}
+    order = [node_id for node_id, count in waiting_for.items() if count == 0]
+    for node_id in order:  # grows during the loop
+        for child in children[node_id]:
+            waiting_for[child] -= 1
+            if waiting_for[child] == 0:
+                order.append(child)
+    return [by_id[node_id] for node_id in order], parents
+
+
+def _check_paths(
+    doc: GraphDocument,
+    by_id: dict[str, GraphNode],
+    outgoing: dict[str, list[GraphEdge]],
+) -> list[ValidationIssue]:
+    """Report nodes that Input does not reach or, if it reaches all, a cycle.
+
+    With degree checks already passed, this proves that every node lies on a
+    path from Input to Output.
+    """
+    reached: set[str] = set()
+    pending = [node.id for node in by_id.values() if node.type == "input"]
+    while pending:
+        node_id = pending.pop()
+        if node_id not in reached:
+            reached.add(node_id)
+            pending.extend(edge.target for edge in outgoing[node_id])
+
+    unreachable = [
+        ValidationIssue(
+            code="disconnected_nodes",
+            message=(
+                f'Node "{node.id}" ({node.type}) is not reachable '
+                "from the Input node."
+            ),
+            nodeId=node.id,
+        )
+        for node in by_id.values()
+        if node.id not in reached
+    ]
+    if unreachable:
+        return unreachable
+
+    order, parents = graph_order(doc)
+    left_out = by_id.keys() - {node.id for node in order}
+    if not left_out:
+        return []
+    # Each of these nodes has a parent among them, so going from parent to
+    # parent ends in the loop.
+    node_id = next(key for key in by_id if key in left_out)
+    seen: set[str] = set()
+    while node_id not in seen:
+        seen.add(node_id)
+        node_id = next(key for key in parents[node_id] if key in left_out)
+    return [
+        ValidationIssue(
+            code="cycle",
+            message=f'Cycle detected involving node "{node_id}".',
+            nodeId=node_id,
+        )
+    ]
 
 
 def validate_structure(doc: GraphDocument) -> list[ValidationIssue]:
@@ -367,16 +386,15 @@ def validate_structure(doc: GraphDocument) -> list[ValidationIssue]:
         ]
 
     by_id, issues, outgoing, incoming = _build_indexes(doc)
-    input_node, output_node, count_issues = _check_input_output_counts(by_id)
+    _, _, count_issues = _check_input_output_counts(by_id)
     issues.extend(count_issues)
 
-    if not any(i.code in {"duplicate_node_id", "dangling_edge", "self_loop"} for i in issues):
+    broken = {"duplicate_node_id", "duplicate_edge_id", "dangling_edge", "self_loop"}
+    if not any(issue.code in broken for issue in issues):
         issues.extend(_check_degrees(by_id, incoming, outgoing))
 
-    # Only walk if the degree structure is sound: a walk on a branching
-    # graph produces confusing duplicate errors.
-    if not issues and input_node and output_node:
-        issues.extend(_walk_chain(input_node, output_node, by_id, outgoing))
+    if not issues:
+        issues.extend(_check_paths(doc, by_id, outgoing))
 
     return issues
 
@@ -405,9 +423,9 @@ def _apply_shape(node: GraphNode, input_shape: tuple[int, ...]) -> tuple[int, ..
         if input_shape[0] != classes:
             raise ShapeError(
                 f"Output declares {classes} classes but the incoming shape is "
-                f"[{input_shape[0]}]. Make the previous Linear layer's "
-                f"out_features equal to {classes}, or change this Output node's "
-                f"classes to {input_shape[0]}."
+                f"[{input_shape[0]}]. Change this Output node's classes to "
+                f"{input_shape[0]}, or put a Linear layer with out_features "
+                f"{classes} before it."
             )
         return input_shape
 
@@ -419,9 +437,9 @@ def _apply_shape(node: GraphNode, input_shape: tuple[int, ...]) -> tuple[int, ..
             )
         return (int(node.params.get("out_features", spec.params[0].default)),)
 
-    if node.type in {"relu", "sigmoid", "tanh", "dropout"}:
+    if node.type in {"add", "relu", "sigmoid", "tanh", "dropout"}:
         if len(input_shape) < 1:
-            raise ShapeError("Activation and dropout need a non-empty input shape.")
+            raise ShapeError("Add, activation and dropout need a non-empty input shape.")
         return input_shape
 
     if node.type == "flatten":
@@ -438,38 +456,29 @@ def _apply_shape(node: GraphNode, input_shape: tuple[int, ...]) -> tuple[int, ..
 def infer_shapes(
     doc: GraphDocument,
 ) -> tuple[list[ValidationIssue], dict[str, list[int]]]:
-    """Walk the chain from input, inferring shapes. Assumes structure is valid."""
+    """Infer every node's output after its inputs have been evaluated."""
     issues: list[ValidationIssue] = []
     shapes: dict[str, list[int]] = {}
-
-    by_id = {n.id: n for n in doc.nodes}
-    input_node = next(n for n in doc.nodes if n.type == "input")
-    outgoing = {n.id: [] for n in doc.nodes}
-    for edge in doc.edges:
-        outgoing[edge.source].append(edge)
-
-    current = input_node
-    current_shape = _apply_shape(current, ())
-    shapes[current.id] = list(current_shape)
-
-    while current.type != "output":
-        next_edges = outgoing[current.id]
-        if not next_edges:  # pragma: no cover - structure check prevents this
-            break
-        current = by_id[next_edges[0].target]
+    order, parents = graph_order(doc)
+    for node in order:
+        inputs = [tuple(shapes[key]) for key in parents[node.id]]
         try:
-            current_shape = _apply_shape(current, current_shape)
+            if node.type == "add" and inputs[0] != inputs[1]:
+                first, second = (f'"{key}" gives {shapes[key]}' for key in parents[node.id])
+                raise ShapeError(
+                    f"Add needs two inputs of the same shape, but {first} and {second}."
+                )
+            output = _apply_shape(node, inputs[0] if inputs else ())
         except ShapeError as exc:
             issues.append(
                 ValidationIssue(
                     code="shape_error",
-                    message=f'Node "{current.id}" ({current.type}): {exc}',
-                    nodeId=current.id,
+                    message=f'Node "{node.id}" ({node.type}): {exc}',
+                    nodeId=node.id,
                 )
             )
-            return issues, shapes
-        shapes[current.id] = list(current_shape)
-
+            break
+        shapes[node.id] = list(output)
     return issues, shapes
 
 
