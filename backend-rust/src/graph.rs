@@ -2,6 +2,7 @@ use crate::object::Object;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::mem::replace;
 
 // The Python reference enforces the same limits.
 const MAX_NODES: usize = 1000;
@@ -15,6 +16,7 @@ const MAX_PARAMETERS: i64 = 1_000_000_000;
 enum Kind {
     Input,
     Linear,
+    Add,
     Relu,
     Sigmoid,
     Tanh,
@@ -24,9 +26,10 @@ enum Kind {
 }
 
 impl Kind {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Input,
         Self::Linear,
+        Self::Add,
         Self::Relu,
         Self::Sigmoid,
         Self::Tanh,
@@ -39,6 +42,7 @@ impl Kind {
         match self {
             Self::Input => "input",
             Self::Linear => "linear",
+            Self::Add => "add",
             Self::Relu => "relu",
             Self::Sigmoid => "sigmoid",
             Self::Tanh => "tanh",
@@ -159,7 +163,16 @@ pub struct Validation {
 
 pub struct Analysis {
     pub validation: Validation,
-    pub layers: Vec<Layer>,
+    /// Every node between Input and Output, in execution order.
+    pub steps: Vec<Step>,
+}
+
+/// Computes one value of the model from earlier ones. Value 0 is the model's
+/// input, value 1 the result of the first step, and so on.
+#[derive(Clone, Copy)]
+pub enum Step {
+    Layer(Layer, usize),
+    Add(usize, usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -177,7 +190,15 @@ enum Operation {
     Input(i64),
     Output(i64),
     Linear(i64, bool),
+    Add,
     Pass(Layer),
+}
+
+/// The nodes in execution order, and the parents of every node.
+#[derive(Default)]
+struct Order {
+    nodes: Vec<usize>,
+    parents: Vec<Vec<usize>>,
 }
 
 /// 1234567 becomes "1,234,567".
@@ -207,16 +228,17 @@ fn value_kind(json: &str) -> &'static str {
 }
 
 impl Node {
+    /// An issue whose message starts with the node's id and type.
+    fn issue(&self, code: &'static str, text: impl std::fmt::Display) -> Issue {
+        let message = format!("Node {:?} ({}){text}", self.id, self.kind.name());
+        Issue::new(code, message).node(&self.id)
+    }
+
     fn param_error(&self, key: &str, detail: impl std::fmt::Display) -> Issue {
-        Issue::new(
+        self.issue(
             "invalid_param",
-            format!(
-                "Node {:?} ({}): parameter {key:?} {detail}.",
-                self.id,
-                self.kind.name(),
-            ),
+            format_args!(": parameter {key:?} {detail}."),
         )
-        .node(&self.id)
     }
 
     fn operation(&self, issues: &mut Vec<Issue>) -> Operation {
@@ -225,17 +247,10 @@ impl Node {
             .keys()
             .filter(|key| !self.kind.keys().contains(&key.as_str()))
         {
-            issues.push(
-                Issue::new(
-                    "unknown_param",
-                    format!(
-                        "Node {:?} ({}): unknown parameter {key:?}.",
-                        self.id,
-                        self.kind.name(),
-                    ),
-                )
-                .node(&self.id),
-            );
+            issues.push(self.issue(
+                "unknown_param",
+                format_args!(": unknown parameter {key:?}."),
+            ));
         }
         let mut dimension = |key: &str, default: i64| {
             let Some(value) = self.params.get(key) else {
@@ -289,6 +304,7 @@ impl Node {
                 });
                 Operation::Pass(Layer::Dropout(p))
             }
+            Kind::Add => Operation::Add,
             Kind::Relu => Operation::Pass(Layer::Relu),
             Kind::Sigmoid => Operation::Pass(Layer::Sigmoid),
             Kind::Tanh => Operation::Pass(Layer::Tanh),
@@ -335,39 +351,59 @@ impl Graph {
             .iter()
             .map(|node| node.operation(&mut errors))
             .collect();
-        let chain = self.chain().unwrap_or_else(|issues| {
+        let order = self.order().unwrap_or_else(|issues| {
             errors.extend(issues);
-            vec![]
+            Order::default()
         });
         let mut shapes = BTreeMap::new();
-        let mut layers = vec![];
+        let mut steps = vec![];
         if errors.is_empty() {
             // Schema v1 has exactly one feature dimension (excluding batch).
-            let mut width = 0;
-            for &index in &chain {
+            let mut widths = vec![0; self.nodes.len()];
+            let mut values = vec![0; self.nodes.len()];
+            for (value, &index) in order.nodes.iter().enumerate() {
                 let node = &self.nodes[index];
+                let parents = &order.parents[index];
+                let incoming = parents.first().map_or(0, |&parent| widths[parent]);
+                let mut width = incoming;
                 match operations[index] {
                     Operation::Input(features) => width = features,
                     Operation::Linear(output, bias) => {
-                        layers.push(Layer::Linear {
-                            input: width,
+                        let layer = Layer::Linear {
+                            input: incoming,
                             output,
                             bias,
-                        });
+                        };
+                        steps.push(Step::Layer(layer, values[parents[0]]));
                         width = output;
                     }
-                    Operation::Pass(layer) => layers.push(layer),
-                    Operation::Output(classes) if classes != width => {
-                        errors.push(Issue::new("shape_error", format!(
-                            "Node {:?} (output): Output declares {classes} classes but the incoming shape is [{width}]. Make the previous Linear layer's out_features equal to {classes}, or change this Output node's classes to {width}.", node.id,
-                        )).node(&node.id));
+                    Operation::Pass(layer) => {
+                        steps.push(Step::Layer(layer, values[parents[0]]));
+                    }
+                    Operation::Add => {
+                        let [first, second] = [parents[0], parents[1]];
+                        if widths[first] != widths[second] {
+                            errors.push(node.issue("shape_error", format_args!(
+                                ": Add needs two inputs of the same shape, but {:?} gives [{}] and {:?} gives [{}].",
+                                self.nodes[first].id, widths[first], self.nodes[second].id, widths[second],
+                            )));
+                            break;
+                        }
+                        steps.push(Step::Add(values[first], values[second]));
+                    }
+                    Operation::Output(classes) if classes != incoming => {
+                        errors.push(node.issue("shape_error", format_args!(
+                            ": Output declares {classes} classes but the incoming shape is [{incoming}]. Change this Output node's classes to {incoming}, or put a Linear layer with out_features {classes} before it.",
+                        )));
                         break;
                     }
                     Operation::Output(_) => {}
                 }
+                widths[index] = width;
+                values[index] = value;
                 shapes.insert(node.id.clone(), [width]);
             }
-            errors.extend(self.check_parameter_count(&chain, &layers));
+            errors.extend(self.check_parameter_count(&order.nodes, &steps));
         }
         let mut node_errors = BTreeMap::new();
         for issue in &errors {
@@ -379,7 +415,7 @@ impl Graph {
         }
         let valid = errors.is_empty();
         if !valid {
-            layers.clear();
+            steps.clear();
         }
         Analysis {
             validation: Validation {
@@ -388,44 +424,44 @@ impl Graph {
                 shapes,
                 node_errors,
             },
-            layers,
+            steps,
         }
     }
 
     /// Reports the Linear layer that takes the model past `MAX_PARAMETERS`.
-    fn check_parameter_count(&self, chain: &[usize], layers: &[Layer]) -> Option<Issue> {
+    fn check_parameter_count(&self, order: &[usize], steps: &[Step]) -> Option<Issue> {
         let mut total = 0;
-        // The chain starts with the Input node, which is not a layer.
-        for (&index, layer) in chain.iter().skip(1).zip(layers) {
-            let Layer::Linear {
-                input,
-                output,
-                bias,
-            } = *layer
+        // The order starts with the Input node, which is not a step.
+        for (&index, step) in order.iter().skip(1).zip(steps) {
+            let Step::Layer(
+                Layer::Linear {
+                    input,
+                    output,
+                    bias,
+                },
+                _,
+            ) = *step
             else {
                 continue;
             };
             // Cannot overflow: both sizes fit in 31 bits, and `total` is within the limit.
             total += input * output + if bias { output } else { 0 };
             if total > MAX_PARAMETERS {
-                let id = &self.nodes[index].id;
-                return Some(
-                    Issue::new(
-                        "model_too_large",
-                        format!(
-                            "Node {id:?} (linear) brings the model to {} parameters; the limit is {}.",
-                            grouped(total),
-                            grouped(MAX_PARAMETERS),
-                        ),
-                    )
-                    .node(id),
-                );
+                return Some(self.nodes[index].issue(
+                    "model_too_large",
+                    format_args!(
+                        " brings the model to {} parameters; the limit is {}.",
+                        grouped(total),
+                        grouped(MAX_PARAMETERS),
+                    ),
+                ));
             }
         }
         None
     }
 
-    fn chain(&self) -> Result<Vec<usize>, Vec<Issue>> {
+    /// Checks the connections and sorts the nodes.
+    fn order(&self) -> Result<Order, Vec<Issue>> {
         if self.nodes.is_empty() {
             return Err(vec![Issue::new("empty_graph", "Graph has no nodes.")]);
         }
@@ -449,8 +485,8 @@ impl Graph {
                 skip_degrees = true;
             }
         }
-        let mut incoming = vec![0; self.nodes.len()];
-        let mut outgoing = vec![vec![]; self.nodes.len()];
+        let mut parents = vec![vec![]; self.nodes.len()];
+        let mut children = vec![vec![]; self.nodes.len()];
         let mut seen_edges = HashSet::new();
         for edge in &self.edges {
             if !seen_edges.insert(edge.id.as_str()) {
@@ -461,6 +497,7 @@ impl Graph {
                     )
                     .edge(&edge.id),
                 );
+                skip_degrees = true;
                 continue;
             }
             match (
@@ -498,8 +535,8 @@ impl Graph {
                     .edge(&edge.id),
                 ),
                 (Some(&source), Some(&target)) => {
-                    outgoing[source].push(target);
-                    incoming[target] += 1;
+                    parents[target].push(source);
+                    children[source].push(target);
                     continue;
                 }
             }
@@ -534,83 +571,110 @@ impl Graph {
         if !skip_degrees {
             for index in unique {
                 let node = &self.nodes[index];
-                let in_count = incoming[index];
-                let out_count = outgoing[index].len();
+                let in_count = parents[index].len();
+                let out_count = children[index].len();
                 for (disallowed, count, direction) in [
                     (node.kind == Kind::Input, in_count, "incoming"),
                     (node.kind == Kind::Output, out_count, "outgoing"),
                 ] {
                     if disallowed && count > 0 {
-                        issues.push(Issue::new("invalid_connection", format!(
-                            "Node {:?} ({}) cannot have {direction} connections, but has {count}.", node.id, node.kind.name(),
-                        )).node(&node.id));
+                        issues.push(node.issue(
+                            "invalid_connection",
+                            format_args!(" cannot have {direction} connections, but has {count}."),
+                        ));
                     }
                 }
-                for (count, direction) in [(in_count, "incoming"), (out_count, "outgoing")] {
-                    if count > 1 {
-                        issues.push(Issue::new("branching", format!(
-                            "Node {:?} has {count} {direction} edges. Milestone 1/2 support sequential single-path graphs only.", node.id,
-                        )).node(&node.id));
-                    }
+                match (node.kind, parents[index].as_slice()) {
+                    (Kind::Add, [first, second]) if first != second => {}
+                    (Kind::Add, _) => issues.push(node.issue(
+                        "add_inputs",
+                        " needs exactly two incoming edges, from two different nodes.",
+                    )),
+                    (_, [_, _, ..]) => issues.push(node.issue(
+                        "branching",
+                        format_args!(
+                            " has {in_count} incoming edges, but only an Add node takes more than one."
+                        ),
+                    )),
+                    (Kind::Input, _) | (_, [_]) => {}
+                    (_, []) => issues.push(node.issue(
+                        "disconnected_nodes",
+                        " has no incoming edge but is not the Input node.",
+                    )),
+                }
+                if out_count == 0 && node.kind != Kind::Output {
+                    issues.push(node.issue(
+                        "broken_chain",
+                        " has no outgoing edge but is not the Output node.",
+                    ));
                 }
             }
         }
         if !issues.is_empty() {
             return Err(issues);
         }
+        self.sort(inputs[0], parents, &children)
+    }
 
-        let mut index = inputs[0];
-        let mut visited = vec![false; self.nodes.len()];
-        let mut chain = Vec::with_capacity(self.nodes.len());
-        loop {
-            let node = &self.nodes[index];
-            if visited[index] {
-                return Err(vec![Issue::new(
-                    "cycle",
-                    format!("Cycle detected involving node {:?}.", node.id),
-                )
-                .node(&node.id)]);
+    /// Lists each node as soon as all its parents are listed. The Python
+    /// reference uses the same order, so both export the same code.
+    fn sort(
+        &self,
+        input: usize,
+        parents: Vec<Vec<usize>>,
+        children: &[Vec<usize>],
+    ) -> Result<Order, Vec<Issue>> {
+        let mut reached = vec![false; self.nodes.len()];
+        let mut pending = vec![input];
+        while let Some(index) = pending.pop() {
+            if !replace(&mut reached[index], true) {
+                pending.extend(&children[index]);
             }
-            visited[index] = true;
-            chain.push(index);
-            if node.kind == Kind::Output {
-                break;
-            }
-            let Some(&next) = outgoing[index].first() else {
-                return Err(vec![Issue::new(
-                    "broken_chain",
-                    format!(
-                        "Node {:?} ({}) has no outgoing edge but is not the Output node.",
-                        node.id,
-                        node.kind.name(),
-                    ),
-                )
-                .node(&node.id)]);
-            };
-            index = next;
         }
         let unreachable: Vec<_> = self
             .nodes
             .iter()
-            .zip(visited)
-            .filter(|(_, seen)| !seen)
+            .zip(reached)
+            .filter(|(_, reached)| !reached)
             .map(|(node, _)| {
-                Issue::new(
+                node.issue(
                     "disconnected_nodes",
-                    format!(
-                        "Node {:?} ({}) is not reachable from the Input node.",
-                        node.id,
-                        node.kind.name(),
-                    ),
+                    " is not reachable from the Input node.",
                 )
-                .node(&node.id)
             })
             .collect();
-        if unreachable.is_empty() {
-            Ok(chain)
-        } else {
-            Err(unreachable)
+        if !unreachable.is_empty() {
+            return Err(unreachable);
         }
+
+        // Only the Input node has no parents.
+        let mut waiting_for: Vec<_> = parents.iter().map(Vec::len).collect();
+        let mut nodes = vec![input];
+        let mut next = 0;
+        while let Some(&index) = nodes.get(next) {
+            next += 1;
+            for &child in &children[index] {
+                waiting_for[child] -= 1;
+                if waiting_for[child] == 0 {
+                    nodes.push(child);
+                }
+            }
+        }
+        if let Some(mut index) = waiting_for.iter().position(|&count| count > 0) {
+            // Each node left out has a parent among them, so going from parent
+            // to parent ends in the loop.
+            let mut seen = vec![false; self.nodes.len()];
+            while !replace(&mut seen[index], true) {
+                index = *parents[index]
+                    .iter()
+                    .find(|&&parent| waiting_for[parent] > 0)
+                    .expect("a node left out waits for another one");
+            }
+            let id = &self.nodes[index].id;
+            let message = format!("Cycle detected involving node {id:?}.");
+            return Err(vec![Issue::new("cycle", message).node(id)]);
+        }
+        Ok(Order { nodes, parents })
     }
 }
 

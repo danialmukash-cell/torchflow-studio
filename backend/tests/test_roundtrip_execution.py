@@ -1,8 +1,8 @@
 """The load-bearing Milestone 2 test.
 
 Compiles the generated code, instantiates the model on CPU, runs a
-forward pass, and asserts the output shape. This is the only place
-generated code is executed — the server never executes it.
+forward pass, and asserts the output shape. Generated code is executed
+only in tests — the server never executes it.
 
 Skipped automatically if torch is not installed.
 """

@@ -10,9 +10,9 @@ import {
   updateNodeParams,
 } from './model';
 import { parseDocument, serializeDocument, toDocument } from './serialization';
-import { createDefaultParams } from './nodeRegistry';
+import { createDefaultParams, PALETTE_ORDER, summarizeNode } from './nodeRegistry';
 import { EXAMPLES } from './examples';
-import type { GraphNode } from '../types/graph';
+import { NODE_TYPE_IDS, type GraphNode } from '../types/graph';
 
 function buildLinearChain(): GraphNode[] {
   return [
@@ -38,6 +38,13 @@ describe('createNode', () => {
     const node = createNode('relu', { x: 10.6, y: 20.2 }, 'n2');
     expect(node.position).toEqual({ x: 11, y: 20 });
   });
+});
+
+it('offers and describes every node type', () => {
+  expect([...PALETTE_ORDER].sort()).toEqual([...NODE_TYPE_IDS].sort());
+  for (const type of NODE_TYPE_IDS) {
+    expect(summarizeNode(type, createDefaultParams(type)), type).not.toBe('');
+  }
 });
 
 describe('checkConnection', () => {
@@ -66,8 +73,35 @@ describe('checkConnection', () => {
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) return;
 
-    const second = checkConnection(nodes, outcome.edges, 'd', 'b');
-    expect(second.ok).toBe(false);
+    expect(checkConnection(nodes, outcome.edges, 'a', 'b')).toEqual({
+      ok: false,
+      reason: 'These nodes are already connected.',
+    });
+
+    const second = checkConnection(nodes, outcome.edges, 'c', 'b');
+    expect(second).toEqual({
+      ok: false,
+      reason: 'Linear accepts one incoming connection. Join two paths with an Add node.',
+    });
+  });
+
+  it('accepts two different nodes at Add, and no third one', () => {
+    const add = createNode('add', { x: 0, y: 0 }, 'sum');
+    const extra = createNode('relu', { x: 0, y: 0 }, 'extra');
+    const withAdd = [...nodes, add, extra];
+    const first = connectNodes(withAdd, [], 'a', 'sum');
+    if (!first.ok) throw new Error(first.reason);
+    expect(checkConnection(withAdd, first.edges, 'a', 'sum')).toEqual({
+      ok: false,
+      reason: 'These nodes are already connected.',
+    });
+
+    const second = connectNodes(withAdd, first.edges, 'b', 'sum');
+    if (!second.ok) throw new Error(second.reason);
+    expect(checkConnection(withAdd, second.edges, 'extra', 'sum')).toEqual({
+      ok: false,
+      reason: 'Add accepts two incoming connections.',
+    });
   });
 
   it('rejects outgoing connections from the output node', () => {
@@ -85,16 +119,28 @@ describe('checkConnection', () => {
   });
 
   it('rejects connections that would create a cycle', () => {
-    // a -> b -> c already exists; c -> a must be rejected.
-    const first = connectNodes(nodes, [], 'a', 'b');
-    expect(first.ok).toBe(true);
-    if (!first.ok) return;
-    const second = connectNodes(nodes, first.edges, 'b', 'c');
-    expect(second.ok).toBe(true);
-    if (!second.ok) return;
+    // in -> sum already exists, and sum feeds both side and back.
+    const branched = [
+      createNode('input', { x: 0, y: 0 }, 'in'),
+      createNode('add', { x: 0, y: 0 }, 'sum'),
+      createNode('relu', { x: 0, y: 0 }, 'side'),
+      createNode('tanh', { x: 0, y: 0 }, 'back'),
+    ];
+    const edges = [['in', 'sum'], ['sum', 'side'], ['sum', 'back']].map(
+      ([source, target]) => ({ id: `${source}-${target}`, source, target }),
+    );
+    const reason = 'That connection would create a cycle.';
+    expect(checkConnection(branched, edges, 'side', 'sum')).toEqual({ ok: false, reason });
+    expect(checkConnection(branched, edges, 'back', 'sum')).toEqual({ ok: false, reason });
 
-    const cyclic = checkConnection(nodes, second.edges, 'c', 'a');
-    expect(cyclic.ok).toBe(false);
+    const cyclic = toDocument('Loop', branched, [
+      ...edges,
+      { id: 'loop', source: 'back', target: 'sum' },
+    ]);
+    expect(parseDocument(serializeDocument(cyclic))).toEqual({
+      ok: false,
+      error: `edges[3]: ${reason}`,
+    });
   });
 });
 

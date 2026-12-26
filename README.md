@@ -21,11 +21,12 @@ and (soon) train it — without writing boilerplate.
 | Edit node parameters (Inspector) | ✅ |
 | Rename graph | ✅ |
 | Undo / redo (100 actions, including node dragging) | ✅ |
-| Single-path connection rules with error messages | ✅ |
+| Residual connections (Add node) | ✅ |
+| Connection rules with error messages | ✅ |
 | Autosave to `localStorage` + restore on reload | ✅ |
 | Download graph as JSON | ✅ |
 | Upload graph JSON (schema-validated) | ✅ |
-| Two bundled example networks | ✅ |
+| Three bundled example networks | ✅ |
 | Live graph JSON inspector panel | ✅ |
 | Tensor shape propagation | ✅ Rust |
 | PyTorch code generation | ✅ Rust |
@@ -122,13 +123,15 @@ The application server itself never executes generated code.
 ## Residual connections
 
 Choose **Residual block (4 → 4)** in the example menu, then select **Validate** and
-**Generate PyTorch**. The exported module computes `x + relu(linear(x))`. The CPU
-test compares its outputs and input gradients with a hand-written PyTorch module
-using identical parameters and batches of 1, 4 and 17.
+**Generate PyTorch**. The exported module computes `x + relu(linear(x))`. The API
+tests compare such models with hand-written PyTorch modules on CPU: outputs and
+input gradients are equal for the same parameters and batches of 1, 4 and 17.
 
-A graph has one Input and one Output. Nodes can feed multiple downstream layers.
-Add takes two distinct inputs of identical shape. Every node must lie on a path
-from Input to Output. Validation identifies cycles, missing inputs and width mismatches.
+- A graph has one Input and one Output, and every node lies on a path between them.
+- A node may feed several others. Only Add takes two connections: they come from
+  different nodes and have the same shape.
+- Validation marks the node at fault: a missing or extra input, a cycle, or an Add
+  whose inputs differ. The message names both inputs and their shapes.
 
 Rejected connections show an explanation in the bottom-center toast.
 
@@ -196,8 +199,9 @@ by the Python-facing validator and generator in Milestone 2.
   `GET /api/health`; tensor shape propagation; PyTorch `nn.Module` generation.
 - **Milestone 3 (implemented)** — Rust backend, API tests through real CPU forward
   passes, and a browser smoke check for generation and download.
-- **Next** — validate and export a branching model with a residual connection,
-  including diagnostics that point to the exact incompatible edge.
+- **Residual connections (implemented)** — the Add node in the editor and in both
+  backends, with errors that name the two inputs whose shapes differ.
+- **Next** — local training and metrics.
 
 ## Verification
 

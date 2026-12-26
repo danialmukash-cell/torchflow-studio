@@ -224,7 +224,7 @@ export function summarizeNode(type: NodeTypeId, params: ParamMap): string {
     case 'tanh':
     case 'flatten':
       return 'element-wise';
-    default:
-      return '';
+    case 'add':
+      return 'element-wise sum';
   }
 }

@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from typing import Iterable
 import math
-from graphlib import CycleError, TopologicalSorter
 
 from .node_specs import NODE_SPECS, NodeSpec
 from .schemas import GraphDocument, GraphEdge, GraphNode, ValidationIssue
@@ -251,28 +250,77 @@ def _check_degrees(
 
         parents = [edge.source for edge in incoming[node_id]]
         if node.type == "add":
-            if len(parents) != 2 or len(set(parents)) != 2:
-                issues.append(ValidationIssue(code="add_inputs", nodeId=node_id,
-                                              message="Add requires two distinct input nodes."))
+            if len(parents) != 2 or parents[0] == parents[1]:
+                issues.append(
+                    ValidationIssue(
+                        code="add_inputs",
+                        message=(
+                            f'Node "{node_id}" (add) needs exactly two incoming edges, '
+                            "from two different nodes."
+                        ),
+                        nodeId=node_id,
+                    )
+                )
         elif len(parents) > 1:
-            issues.append(ValidationIssue(code="branching", nodeId=node_id,
-                                          message="Only Add accepts two incoming edges."))
+            issues.append(
+                ValidationIssue(
+                    code="branching",
+                    message=(
+                        f'Node "{node_id}" ({node.type}) has {len(parents)} incoming '
+                        "edges, but only an Add node takes more than one."
+                    ),
+                    nodeId=node_id,
+                )
+            )
         elif spec.allow_incoming and not parents:
-            issues.append(ValidationIssue(code="disconnected_nodes", nodeId=node_id,
-                                          message=f'Node "{node_id}" has no input.'))
+            issues.append(
+                ValidationIssue(
+                    code="disconnected_nodes",
+                    message=(
+                        f'Node "{node_id}" ({node.type}) has no incoming edge '
+                        "but is not the Input node."
+                    ),
+                    nodeId=node_id,
+                )
+            )
+
         if spec.allow_outgoing and not outgoing[node_id]:
-            issues.append(ValidationIssue(code="broken_chain", nodeId=node_id,
-                                          message=f'Node "{node_id}" has no path to Output.'))
+            issues.append(
+                ValidationIssue(
+                    code="broken_chain",
+                    message=(
+                        f'Node "{node_id}" ({node.type}) has no outgoing edge '
+                        "but is not the Output node."
+                    ),
+                    nodeId=node_id,
+                )
+            )
 
     return issues
 
 
 def graph_order(doc: GraphDocument) -> tuple[list[GraphNode], dict[str, list[str]]]:
-    parents: dict[str, list[str]] = {node.id: [] for node in doc.nodes}
+    """Return the nodes in execution order and the ids of every node's parents.
+
+    A node follows as soon as all its parents are listed. The Rust backend uses
+    the same order, so both export the same code. Nodes on a cycle, or after
+    one, are left out.
+    """
+    by_id = {node.id: node for node in doc.nodes}
+    parents: dict[str, list[str]] = {node_id: [] for node_id in by_id}
+    children: dict[str, list[str]] = {node_id: [] for node_id in by_id}
     for edge in doc.edges:
         parents[edge.target].append(edge.source)
-    by_id = {node.id: node for node in doc.nodes}
-    return [by_id[key] for key in TopologicalSorter(parents).static_order()], parents
+        children[edge.source].append(edge.target)
+
+    waiting_for = {node_id: len(sources) for node_id, sources in parents.items()}
+    order = [node_id for node_id, count in waiting_for.items() if count == 0]
+    for node_id in order:  # grows during the loop
+        for child in children[node_id]:
+            waiting_for[child] -= 1
+            if waiting_for[child] == 0:
+                order.append(child)
+    return [by_id[node_id] for node_id in order], parents
 
 
 def _check_paths(
@@ -308,18 +356,24 @@ def _check_paths(
     if unreachable:
         return unreachable
 
-    try:
-        graph_order(doc)
-    except CycleError as exc:
-        node_id = exc.args[1][0]
-        return [
-            ValidationIssue(
-                code="cycle",
-                message=f'Cycle detected involving node "{node_id}".',
-                nodeId=node_id,
-            )
-        ]
-    return []
+    order, parents = graph_order(doc)
+    left_out = by_id.keys() - {node.id for node in order}
+    if not left_out:
+        return []
+    # Each of these nodes has a parent among them, so going from parent to
+    # parent ends in the loop.
+    node_id = next(key for key in by_id if key in left_out)
+    seen: set[str] = set()
+    while node_id not in seen:
+        seen.add(node_id)
+        node_id = next(key for key in parents[node_id] if key in left_out)
+    return [
+        ValidationIssue(
+            code="cycle",
+            message=f'Cycle detected involving node "{node_id}".',
+            nodeId=node_id,
+        )
+    ]
 
 
 def validate_structure(doc: GraphDocument) -> list[ValidationIssue]:
@@ -335,7 +389,8 @@ def validate_structure(doc: GraphDocument) -> list[ValidationIssue]:
     _, _, count_issues = _check_input_output_counts(by_id)
     issues.extend(count_issues)
 
-    if not any(i.code in {"duplicate_node_id", "dangling_edge", "self_loop"} for i in issues):
+    broken = {"duplicate_node_id", "duplicate_edge_id", "dangling_edge", "self_loop"}
+    if not any(issue.code in broken for issue in issues):
         issues.extend(_check_degrees(by_id, incoming, outgoing))
 
     if not issues:
@@ -368,9 +423,9 @@ def _apply_shape(node: GraphNode, input_shape: tuple[int, ...]) -> tuple[int, ..
         if input_shape[0] != classes:
             raise ShapeError(
                 f"Output declares {classes} classes but the incoming shape is "
-                f"[{input_shape[0]}]. Make the previous Linear layer's "
-                f"out_features equal to {classes}, or change this Output node's "
-                f"classes to {input_shape[0]}."
+                f"[{input_shape[0]}]. Change this Output node's classes to "
+                f"{input_shape[0]}, or put a Linear layer with out_features "
+                f"{classes} before it."
             )
         return input_shape
 
@@ -382,9 +437,9 @@ def _apply_shape(node: GraphNode, input_shape: tuple[int, ...]) -> tuple[int, ..
             )
         return (int(node.params.get("out_features", spec.params[0].default)),)
 
-    if node.type in {"relu", "sigmoid", "tanh", "dropout"}:
+    if node.type in {"add", "relu", "sigmoid", "tanh", "dropout"}:
         if len(input_shape) < 1:
-            raise ShapeError("Activation and dropout need a non-empty input shape.")
+            raise ShapeError("Add, activation and dropout need a non-empty input shape.")
         return input_shape
 
     if node.type == "flatten":
@@ -408,14 +463,20 @@ def infer_shapes(
     for node in order:
         inputs = [tuple(shapes[key]) for key in parents[node.id]]
         try:
-            if node.type == "add":
-                if inputs[0] != inputs[1]:
-                    raise ShapeError(f"Add requires identical shapes, got {inputs[0]} and {inputs[1]}.")
-                output = inputs[0]
-            else:
-                output = _apply_shape(node, inputs[0] if inputs else ())
+            if node.type == "add" and inputs[0] != inputs[1]:
+                first, second = (f'"{key}" gives {shapes[key]}' for key in parents[node.id])
+                raise ShapeError(
+                    f"Add needs two inputs of the same shape, but {first} and {second}."
+                )
+            output = _apply_shape(node, inputs[0] if inputs else ())
         except ShapeError as exc:
-            issues.append(ValidationIssue(code="shape_error", message=str(exc), nodeId=node.id))
+            issues.append(
+                ValidationIssue(
+                    code="shape_error",
+                    message=f'Node "{node.id}" ({node.type}): {exc}',
+                    nodeId=node.id,
+                )
+            )
             break
         shapes[node.id] = list(output)
     return issues, shapes

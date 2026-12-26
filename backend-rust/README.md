@@ -23,9 +23,9 @@ permits `localhost` and `127.0.0.1` on Vite's ports 5173 (`npm run dev`) and 417
 (`npm run preview`). The Python reference server in `backend/` provides the old
 Swagger UI; the Rust server exposes the three API routes above.
 
-The server parses the existing graph format, validates parameters and the single
-path, infers each node's feature width, and generates Python from typed layers.
-It does not import PyTorch or execute exported source.
+The server parses the existing graph format, validates parameters and connections,
+puts the nodes in execution order, infers each node's feature width, and generates
+Python from typed steps. It does not import PyTorch or execute exported source.
 
 ## Verify with PyTorch
 

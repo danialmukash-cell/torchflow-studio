@@ -155,15 +155,21 @@ export function checkConnection(
     };
   }
 
-  const maxInputs = target.type === 'add' ? 2 : 1;
-  if (edges.filter((edge) => edge.target === targetId).length >= maxInputs) {
-    return { ok: false, reason: `${targetSpec.label} accepts at most ${maxInputs} incoming connection(s).` };
+  const incoming = edges.filter((edge) => edge.target === targetId);
+
+  if (incoming.some((edge) => edge.source === sourceId)) {
+    return { ok: false, reason: 'These nodes are already connected.' };
   }
 
-  if (
-    edges.some((edge) => edge.source === sourceId && edge.target === targetId)
-  ) {
-    return { ok: false, reason: 'These nodes are already connected.' };
+  if (target.type === 'add') {
+    if (incoming.length >= 2) {
+      return { ok: false, reason: 'Add accepts two incoming connections.' };
+    }
+  } else if (incoming.length >= 1) {
+    return {
+      ok: false,
+      reason: `${targetSpec.label} accepts one incoming connection. Join two paths with an Add node.`,
+    };
   }
 
   if (wouldCreateCycle(edges, sourceId, targetId)) {
